@@ -1,5 +1,6 @@
 'use client';
 
+import { draftMinutes, minuteFields, parseRequest } from '@/lib/documentRequest';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { HOSPITAL_TYPE_LABELS, DOCUMENT_TYPE_LABELS } from '@/types';
@@ -74,6 +75,7 @@ export interface GenerateInput {
   documentType: DocumentType;
   documentTitle: string;
   additionalContext: string;
+  minutesText?: string;
   logoUrl?: string;
   // 카테고리 선택 시 원문 근거 검색에 쓰이는 기준 정보
   itemNumber?: string;
@@ -98,16 +100,19 @@ function GenerateForm({
   isGenerating: boolean;
 }) {
   const [hospitalType, setHospitalType] = useState<HospitalType>('nursing');
-  const [hospitalName, setHospitalName] = useState('메디요양병원');
+  const [hospitalName, setHospitalName] = useState('');
   const [documentType, setDocumentType] = useState<DocumentType>('regulation');
   const [documentTitle, setDocumentTitle] = useState('');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const request = parseRequest(documentTitle);
+  const minutes = request?.type === 'other';
   const [additionalContext, setAdditionalContext] = useState('');
   const [hospitals, setHospitals] = useState<{ id: string; name: string; logo_url: string | null }[]>([]);
   const [hospitalId, setHospitalId] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | undefined>(undefined);
 
   // 카테고리 선택 모드
-  const [mode, setMode] = useState<'category' | 'manual'>('category');
+  const [mode, setMode] = useState<'category' | 'manual'>('manual');
   const [chapters, setChapters] = useState<CatalogChapter[]>([]);
   const [chapterNumber, setChapterNumber] = useState('');
   const [selectedRef, setSelectedRef] = useState<GenerateInput | null>(null);
@@ -127,14 +132,16 @@ function GenerateForm({
         const chs: CatalogChapter[] = j?.chapters ?? [];
         setChapters(chs);
         setChapterNumber(chs[0]?.chapterNumber ?? '');
-        setSelectedRef(null);
-        setDocumentTitle('');
+
       })
       .catch(() => setChapters([]));
   }, [hospitalType]);
 
   const selectHospital = (id: string) => {
     setHospitalId(id);
+    setNotes({});
+    setAdditionalContext('');
+    setHospitalName('');
     const h = hospitals.find((x) => x.id === id);
     if (h) {
       setHospitalName(h.name);
@@ -154,10 +161,23 @@ function GenerateForm({
     setDocumentTitle(title);
   };
 
+  const applyRequest = (input: string) => {
+    const request = parseRequest(input);
+    if (!request) return;
+    setMode('manual');
+    setSelectedRef(null);
+    setDocumentTitle(request.title);
+    setDocumentType(request.type);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!hospitalName.trim() || !documentTitle.trim()) return;
-    const base = { hospitalType, hospitalName, documentType, documentTitle, additionalContext, logoUrl };
+    if (request?.type === 'other') {
+      onGenerate({ hospitalType, hospitalName, documentTitle: request.title, documentType: 'other', additionalContext: '', minutesText: draftMinutes(hospitalName, request.title, notes) });
+      return;
+    }
+    const base = { hospitalType, hospitalName, documentType, documentTitle: request?.title ?? documentTitle, additionalContext, logoUrl };
     // 카테고리 모드에서 고른 기준정보(itemNumber 등)를 함께 넘겨 원문 근거를 검색하게 한다.
     // base를 뒤에 둬서 실제 제목·병원명이 selectedRef의 빈 값에 덮이지 않게 한다.
     onGenerate(mode === 'category' && selectedRef ? { ...selectedRef, ...base } : base);
@@ -168,6 +188,14 @@ function GenerateForm({
       <h2 className="font-bold text-slate-800">병원 정보 입력</h2>
 
       <DraftDisclaimer />
+      <div className="space-y-2 rounded-xl bg-teal-50 p-3">
+        <p className="text-sm font-bold text-teal-900">어떤 문서가 필요하세요?</p>
+        <div className="flex flex-wrap gap-2">
+          {['운영위원회 회의록', '감염관리 규정집'].map(title => (
+            <button type="button" key={title} onClick={() => applyRequest(title)} className="rounded-lg border border-teal-200 bg-white p-2 text-sm text-teal-800">{title}</button>
+          ))}
+        </div>
+      </div>
 
       {/* 병원 선택 (이름·로고 자동) */}
       {hospitals.length > 0 && (
@@ -201,7 +229,7 @@ function GenerateForm({
         </label>
         <select
           value={hospitalType}
-          onChange={(e) => setHospitalType(e.target.value as HospitalType)}
+          onChange={(e) => { setHospitalType(e.target.value as HospitalType); setSelectedRef(null); setDocumentTitle(''); }}
           className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           required
         >
@@ -233,7 +261,7 @@ function GenerateForm({
           문서 유형 <span className="text-red-500">*</span>
         </label>
         <select
-          value={documentType}
+          value={documentType} disabled={minutes}
           onChange={(e) => setDocumentType(e.target.value as DocumentType)}
           className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           required
@@ -272,8 +300,9 @@ function GenerateForm({
           <input
             type="text"
             value={documentTitle}
-            onChange={(e) => setDocumentTitle(e.target.value)}
-            placeholder="예: 감염관리 규정집, 낙상 예방 지침서"
+            onChange={(e) => { setDocumentTitle(e.target.value); const req = parseRequest(e.target.value); if (req) setDocumentType(req.type); }}
+            onBlur={(e) => applyRequest(e.target.value)}
+            placeholder="예: 감염관리 규정집 만들어줘"
             className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             required
             maxLength={100}
@@ -368,10 +397,20 @@ function GenerateForm({
         )}
       </div>
 
-      {/* 추가 컨텍스트 */}
+      {minutes ? (
+        <fieldset className="space-y-2">
+          <legend className="font-semibold">실제 회의 기록</legend>
+          <p className="text-xs text-slate-600">입력한 사실만 이 화면에서 정리합니다. 빈칸은 확인 필요로 표시됩니다. 환자 식별정보는 입력하지 마세요.</p>
+          {minuteFields.map(field => (
+            <label className="block text-sm" key={field}>{field}
+              <textarea className="mt-1 block w-full rounded-lg border p-2" rows={field === '논의 내용' ? 3 : 1} value={notes[field] ?? ''} onChange={e => setNotes({ ...notes, [field]: e.target.value })} />
+            </label>
+          ))}
+        </fieldset>
+      ) : (
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1.5">
-          추가 요구사항 (선택)
+          추가 요구사항 (선택) · AI에 전송되므로 환자 식별정보는 제외하세요
         </label>
         <div className="flex flex-wrap gap-1.5 mb-2">
           {[
@@ -402,6 +441,7 @@ function GenerateForm({
         </div>
       </div>
 
+      )}
       {/* 생성 버튼 */}
       <button
         type="submit"
@@ -416,7 +456,7 @@ function GenerateForm({
         ) : (
           <>
             <Sparkles size={16} />
-            지능형 초안 생성하기
+            {minutes ? '회의록 초안 만들기' : 'AI 초안 생성하기'}
           </>
         )}
       </button>
@@ -469,7 +509,6 @@ export default function GeneratePage() {
   
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<string | null>(null);
-  const [isResultMock, setIsResultMock] = useState(false);
   const [error, setError] = useState('');
   // 규정 생성 시 함께 안내되는 딸린 서식 세트 (현행 인증기준 요구 서식 + 참조 규정 부록)
   const [linkedForms, setLinkedForms] = useState<string[]>([]);
@@ -487,24 +526,8 @@ export default function GeneratePage() {
   const [selectedApprover, setSelectedApprover] = useState('이의사 원장');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [histories, setHistories] = useState<HistoryItem[]>([
-    {
-      id: 'hist-001',
-      documentTitle: '소아 감염 안전 관리 규정',
-      hospitalName: '메디요양병원',
-      documentType: 'regulation' as DocumentType,
-      status: 'completed' as AiGenerationStatus,
-      createdAt: '2026-06-10T14:30:00Z',
-      result: `# 메디요양병원 소아 감염 안전 관리 규정
+  const [histories, setHistories] = useState<HistoryItem[]>([]);
 
-## 제1조 (목적)
-본 규정은 원내 방문 소아 및 요양 청소년의 교차 감염 예방을 목적으로 한다.
-
-## 제2조 (보호자 의무)
-방문 보호자는 면회 전 반드시 알코올 젤을 활용해 손소독을 이행하여야 한다.`,
-    },
-  ]);
-  
   const [currentInput, setCurrentInput] = useState<GenerateInput | null>(null);
 
   const handleGenerate = async (data: GenerateInput) => {
@@ -515,28 +538,18 @@ export default function GeneratePage() {
     setIsEditing(false);
 
     try {
-      // 캐릭터 로딩바 애니메이션(2.5초)을 충분히 보여주기 위해 Promise.all 사용
-      const [response] = await Promise.all([
-        fetch('/api/generate', {
+      const generate = async () => {
+        const response = await fetch('/api/generate', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
-        }),
-        new Promise((resolve) => setTimeout(resolve, 2500)),
-      ]);
-
-      if (!response.ok) {
-        throw new Error('초안 생성 서버 통신에 실패했습니다.');
-      }
-
-      const resJson = await response.json();
+        });
+        const json = await response.json();
+        if (!response.ok || json.isMock || !json.result) throw new Error(json.error || '초안을 생성하지 못했습니다.');
+        return json;
+      };
+      const resJson = data.minutesText ? { result: data.minutesText } : await generate();
       setResult(resJson.result);
-      setIsResultMock(!!resJson.isMock);
-      if (resJson.isMock && resJson.userMessage) {
-        setError(resJson.userMessage);
-      }
       // 서식 칩 클릭으로 개별 서식을 생성할 때는 기존 서식 세트 패널을 유지
       if (data.documentType !== 'form') {
         setLinkedForms(resJson.linkedForms || []);
@@ -571,7 +584,10 @@ export default function GeneratePage() {
   // 이력 선택 이벤트
   const handleSelectHistory = (item: HistoryItem) => {
     setResult(item.result);
-    setIsResultMock(false);
+    setFormHtml(null);
+    setRegulationHtml(null);
+    setLinkedForms([]);
+    setCurrentStandard(null);
     setIsEditing(false);
     setEditorContent(item.result);
     setEditedTitle(item.documentTitle);
@@ -602,7 +618,7 @@ export default function GeneratePage() {
       ],
     });
 
-    setToastMessage('지능형 초안 기반 맞춤 규정이 전자결재로 상신되었습니다. 이동합니다.');
+    setToastMessage('결재 요청을 처리 중입니다. 이동 후 저장 여부를 확인하세요.');
     
     setTimeout(() => {
       router.push('/approvals/sent');
@@ -689,13 +705,23 @@ export default function GeneratePage() {
                         🖨 규정집 인쇄/PDF (로고 포함)
                       </button>
                     )}
-                    {/* 편집기 연동 핵심 액션 버튼 */}
+                    {parseRequest(currentInput.documentTitle)?.type === 'other' && (
+                      <button className="rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white" onClick={() => {
+                        const w = window.open('', '_blank');
+                        if (!w) return;
+                        w.opener = null;
+                        w.document.title = currentInput.documentTitle;
+                        w.document.body.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:11pt/1.6 sans-serif;margin:16mm';
+                        w.document.body.textContent = result;
+                        w.print();
+                      }}>회의록 인쇄 / PDF</button>
+                    )}
                     <button
                       onClick={() => setIsEditing(true)}
                       className="flex items-center gap-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg px-3 py-2 cursor-pointer shadow-sm"
                     >
                       <PenTool size={13} />
-                      이 초안으로 규정 편집/결재상신
+                      초안 편집 / 결재 설정
                     </button>
                     <button
                       onClick={() => {
@@ -822,7 +848,7 @@ export default function GeneratePage() {
               <hr className="border-slate-100" />
 
               <div className="space-y-3">
-                <h3 className="text-xs font-bold text-slate-600">전자 결재선 지정</h3>
+                <h3 className="text-xs font-bold text-slate-600">전자 결재선 지정 (예시 인명 사용 중 · 실제 상신 전 확인 필요)</h3>
                 
                 <div className="bg-slate-50 p-3 rounded-lg text-xs">
                   <span className="text-slate-400 block font-semibold">1단계: 기안</span>

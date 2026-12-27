@@ -1,3 +1,4 @@
+import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { retrieveRelevantChunks, formatRagContext } from '@/lib/rag';
 import { GEMINI_MODEL } from '@/lib/constants';
@@ -49,72 +50,11 @@ const FORM_FORMAT_GUIDE = `
 
 export const maxDuration = 120;
 
-function getMockResponse(hospitalType: string, hospitalName: string, documentType: string, documentTitle: string) {
-      const hospitalTypeLabels: Record<string, string> = {
-        nursing: '요양병원',
-        psychiatric: '정신병원',
-        rehabilitation: '재활병원',
-        acute: '급성기병원',
-        dental: '치과병원',
-        korean: '한방병원',
-      };
-      const documentTypeLabels: Record<string, string> = {
-        regulation: '규정집',
-        guideline: '지침서',
-        checklist: '체크리스트',
-        form: '서식',
-        record: '대장',
-        manual: '매뉴얼',
-      };
-
-      return `[참고용 초안] 이 문서는 지능형 시스템이 생성한 참고용 초안으로, 법적 효력이 없습니다. 공식 제출 전 반드시 실무 검토가 필요합니다.
-
-# ${documentTitle}
-
-**병원명**: ${hospitalName}
-**병원 유형**: ${hospitalTypeLabels[hospitalType] || hospitalType}
-**문서 유형**: ${documentTypeLabels[documentType] || documentType}
-**생성일**: ${new Date().toLocaleDateString('ko-KR')}
-
----
-
-## 1. 목적
-
-본 ${documentTitle}은(는) ${hospitalTypeLabels[hospitalType] || hospitalType} 인증기준에 따른 내부 규정을 체계화하고,
-의료기관의 안전하고 질 높은 의료서비스를 제공하기 위한 기반을 마련하는 것을 목적으로 합니다.
-
-## 2. 적용 범위
-
-본 규정은 ${hospitalName}의 모든 부서 및 직원에게 적용됩니다.
-
-## 3. 주요 내용
-
-### 3.1 기본 원칙
-- 환자 안전 및 권리를 최우선으로 합니다.
-- 의료법 및 관련 법령을 준수합니다.
-- 지속적인 질 향상 활동을 수행합니다.
-
-### 3.2 운영 체계
-- 담당 부서: (실무 담당 부서 명칭 기입)
-- 주기적 검토: 연 1회 이상
-- 개정 절차: 위원회 검토 → 원장 승인 → 전달교육
-
-## 4. 담당 및 책임
-
-| 역할 | 담당자 | 책임 |
-|------|--------|------|
-| 총괄 | 원장 | 전체 승인 및 결재 |
-| 실무 | 담당 부서장 | 운영 및 모니터링 |
-| 교육 | 교육 담당자 | 직원 교육 및 평가 |
-
----
-
-*이 문서는 지능형 시스템이 생성한 초안으로, 병원의 실제 상황에 맞게 수정 후 사용하세요.*
-*버전: v1.0-Smart-Mock | 생성 모드: Fallback*`;
-}
-
 export async function POST(request: Request) {
   try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 });
     const { hospitalType, hospitalName, documentType, documentTitle, additionalContext, logoUrl,
       itemNumber, itemTitle, chapterNumber, chapterTitle } = await request.json();
 
@@ -124,20 +64,14 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY;
 
-    // 1. API 키가 없거나 플레이스홀더인 경우 Mock Fallback 반환
     if (!apiKey || apiKey.includes('your-') || apiKey.includes('placeholder')) {
-      // 인위적 로딩 지연
-      await new Promise((r) => setTimeout(r, 1500));
-      return NextResponse.json({
-        result: getMockResponse(hospitalType, hospitalName, documentType, documentTitle),
-        isMock: true,
-      });
+      return NextResponse.json({ error: 'AI 서비스 설정이 필요합니다. 관리자에게 문의하세요.' }, { status: 503 });
     }
 
     // 2. RAG: 관련 인증기준 청크 검색 (실패해도 생성 계속)
     const ragQuery = `${documentTitle} ${documentType} ${hospitalType}`;
     const ragChunks = await Promise.race([
-      retrieveRelevantChunks(ragQuery, hospitalType, apiKey, 5),
+      retrieveRelevantChunks(ragQuery, hospitalType, process.env.GEMINI_API_KEY, 5),
       new Promise<[]>((r) => setTimeout(() => r([]), 5000)),
     ]) as Awaited<ReturnType<typeof retrieveRelevantChunks>>;
     const ragContext = formatRagContext(ragChunks);
@@ -209,6 +143,7 @@ export async function POST(request: Request) {
 ${uploadedRefBlock ? '아래 [등록 자료 원문 근거]에 실제 규정 원문이 있으면, 그 규정이 요구하는 기록·점검 항목을 서식의 행으로 구체적으로 반영하라.' : ''}
 ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
       : `너는 대한민국 의료기관평가인증 기준 및 병원 규정 수립에 정통한 도메인 전문가이자 시니어 병원 행정 컨설턴트이다.
+제공된 자료에서 확인되지 않는 병원별 운영 사실, 승인일, 인력, 법령 조항, 기준 번호는 추정하지 말고 [확인 필요]로 표시하라. 마지막에 병원 담당자가 확인할 사항을 정리하라.
 병원 정보와 요청받은 문서 제목에 맞는 전문성 있고 규격화된 규정집/지침서/서식 초안을 마크다운 포맷으로 작성하라.
 
 반드시 다음 규칙을 최우선으로 지켜라:
@@ -227,7 +162,7 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
 추가 요구사항: ${additionalContext || '없음'}`;
 
     // 5. API 키 유형 식별 및 호출 (신형 'AQ.' 및 구형 'AIza' 접두사 대응)
-    const isGemini = apiKey.startsWith('AIza') || apiKey.startsWith('AQ.') || !!process.env.GEMINI_API_KEY;
+    const isGemini = apiKey.startsWith('AIza') || apiKey.startsWith('AQ.') || apiKey === process.env.GEMINI_API_KEY;
     let resultText = '';
 
     if (isGemini) {
@@ -278,6 +213,7 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
       }
 
       const json = await response.json();
+      if (json.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('TRUNCATED');
       resultText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
     } else {
       // Anthropic Claude API 호출
@@ -308,15 +244,17 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
       }
 
       const json = await response.json();
+      if (json.stop_reason === 'max_tokens') throw new Error('TRUNCATED');
       resultText = json.content?.[0]?.text || '';
     }
 
-    if (!resultText) {
+    if (!resultText.trim()) {
       throw new Error('API 응답 텍스트가 비어 있습니다.');
     }
 
     // 카테고리로 특정 기준을 고른 규정집: 근거 원문에 같은 번호의 다른 자료(예: 7.1이 감염관리 vs 질향상)가
     // 섞여 있으면 모델이 H1 제목을 그쪽으로 바꾸는 일이 있다. 요청한 제목으로 첫 제목 라인을 강제 교정한다.
+
     if (isRegulationLike && itemNumber && resultText) {
       resultText = resultText.replace(/^\s*#\s+.+$/m, `# ${documentTitle}`);
     }
@@ -370,7 +308,6 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
 
     return NextResponse.json({
       result: resultText,
-      isMock: false,
       formHtml,
       regulationHtml,
       linkedForms,
@@ -379,13 +316,11 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
     });
   } catch (error: any) {
     console.error('문서 생성 오류:', error.message);
-    const isQuota = error.message === 'QUOTA_EXCEEDED';
-    return NextResponse.json({
-      result: getMockResponse('', '', '', ''),
-      isMock: true,
-      userMessage: isQuota
-        ? '현재 AI 서비스 사용량이 일시적으로 초과되어 기본 초안을 제공합니다. 잠시 후 다시 시도해주세요.'
-        : '문서 생성 중 일시적인 오류가 발생하여 기본 초안을 제공합니다.',
-    });
+    const message = error.message === 'QUOTA_EXCEEDED'
+      ? 'AI 사용량이 초과되었습니다. 잠시 후 다시 시도하세요.'
+      : error.message === 'TRUNCATED'
+        ? '문서가 너무 길어 중단됐습니다. 기준별로 나누어 요청하세요.'
+        : '문서 생성에 실패했습니다. 잠시 후 다시 시도하세요.';
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 }
