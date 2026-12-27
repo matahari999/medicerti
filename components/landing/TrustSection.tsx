@@ -25,8 +25,8 @@ const points = [
 ]
 
 const badges = [
-  { stat: '4주기', label: '인증기준 100% 반영' },
-  { stat: '247개', label: '조사항목 자동 구조화' },
+  { stat: '4주기', label: '인증 준비 지원' },
+  { stat: '조사항목', label: '기준별 구조화' },
   { stat: '6개', label: '병원 종별 지원' },
   { stat: '원문 기반', label: '실제 규정집 근거 생성' },
 ]

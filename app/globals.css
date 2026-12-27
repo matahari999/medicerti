@@ -124,3 +124,26 @@
     color: transparent;
   }
 }
+
+:root {
+  --font-pretendard-var: 'Pretendard Variable';
+  --font-jalnan: var(--font-pretendard-var);
+  --font-pretendard: var(--font-pretendard-var);
+  --font-nanum-gothic: var(--font-pretendard-var);
+  --font-inter: system-ui;
+  --font-gowun-batang: 'Batang';
+}
+
+@media print {
+  body:has(#check) :is(body, section, div):has(#check) > :not(#check):not(:has(#check)),
+  body:has(#check) > :not(:has(#check)) {
+    display: none !important;
+  }
+  body:has(#check) :is(section, div):has(#check) {
+    display: block;
+    padding: 0;
+    min-height: 0;
+    background: white;
+  }
+  #check { box-shadow: none; }
+}
