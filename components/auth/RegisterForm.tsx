@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label'
 export function RegisterForm() {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
-  const [emailSent, setEmailSent] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [pending, setPending] = useState(false)
 
   async function handleSubmit(formData: FormData) {
@@ -19,12 +19,7 @@ export function RegisterForm() {
     const result = await registerAction(null, formData)
 
     if (result.success) {
-      if (result.emailConfirmRequired) {
-        setEmailSent(true)
-        setPending(false)
-        return
-      }
-      router.push('/dashboard')
+      setSubmitted(true)
       return
     }
 
@@ -32,17 +27,13 @@ export function RegisterForm() {
     setPending(false)
   }
 
-  if (emailSent) {
+  if (submitted) {
     return (
       <div className="space-y-4 text-center">
-        <div className="text-4xl">📧</div>
-        <h2 className="text-lg font-semibold">이메일을 확인해 주세요</h2>
+        <h2 className="text-lg font-semibold">가입 신청 안내</h2>
         <p className="text-sm text-muted-foreground">
-          가입하신 이메일로 인증 링크를 발송했습니다.<br />
-          링크를 클릭하면 로그인됩니다.
-        </p>
-        <p className="text-xs text-muted-foreground">
-          메일이 보이지 않으면 스팸함을 확인해 주세요.
+          새 이메일로 신청하셨다면 관리자에게 신청 이메일과 이름을 알려 주세요.
+          본인 확인과 승인 후 로그인할 수 있습니다. 기존 계정은 변경되지 않습니다.
         </p>
         <Button variant="outline" className="w-full" onClick={() => router.push('/login')}>
           로그인 페이지로 이동
@@ -101,7 +92,7 @@ export function RegisterForm() {
         className="w-full bg-brand-600 hover:bg-brand-700"
         disabled={pending}
       >
-        {pending ? '가입 중…' : '회원가입'}
+        {pending ? '가입 중…' : '가입 신청'}
       </Button>
     </form>
   )

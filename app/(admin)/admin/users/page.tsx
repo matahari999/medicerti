@@ -1,3 +1,5 @@
+import { signupRequests } from '@/lib/signup'
+import { decideSignup } from '@/app/actions/auth'
 import type { Metadata } from 'next'
 import { getAllUsers } from '@/lib/services/admin.service'
 import { Badge } from '@/components/ui/badge'
@@ -6,6 +8,7 @@ import { User } from 'lucide-react'
 export const metadata: Metadata = { title: '사용자 관리 — 어드민' }
 
 export default async function AdminUsersPage() {
+  const requests = await signupRequests()
   const users = await getAllUsers()
 
   return (
@@ -16,6 +19,20 @@ export default async function AdminUsersPage() {
           플랫폼 전체 사용자 목록 ({users.length}명)
         </p>
       </div>
+
+      <section className="rounded-xl border bg-white p-5 space-y-4">
+        <h2 className="font-semibold">가입 승인 대기 ({requests.length}명)</h2>
+        <p className="text-sm">신청 이메일로 본인과 신청 사실을 직접 확인하세요. 승인 시 이메일 인증도 완료됩니다. 병원 접근 권한은 별도입니다.</p>
+        {requests.map(r => (
+          <form key={r.id} action={decideSignup} className="flex flex-wrap gap-4 items-center border-t pt-3">
+            <input type="hidden" name="id" value={r.id} />
+            <span className="flex-1">{r.name} · {r.email}</span>
+            <label><input required type="checkbox" name="verified" /> 이메일 소유 및 신청 확인</label>
+            <button name="decision" value="approved" className="rounded bg-teal-700 px-4 py-2 text-white">가입 승인</button>
+            <button formNoValidate name="decision" value="rejected" className="text-red-700">거절</button>
+          </form>
+        ))}
+      </section>
 
       <div className="bg-white rounded-xl border divide-y">
         {users.length === 0 ? (

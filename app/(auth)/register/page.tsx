@@ -9,7 +9,7 @@ export default function RegisterPage() {
     <div className="bg-white rounded-xl shadow-sm border p-8">
       <h2 className="text-xl font-semibold mb-1">회원가입</h2>
       <p className="text-sm text-muted-foreground mb-6">
-        AccrediQ 계정을 만들어 시작하세요
+        메디인증은 관리자 승인 후 이용할 수 있습니다.
       </p>
       <RegisterForm />
       <p className="text-sm text-center text-muted-foreground mt-6">
