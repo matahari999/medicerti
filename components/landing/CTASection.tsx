@@ -17,16 +17,16 @@ export function CTASection() {
           인증 준비를 시작하세요
         </h2>
         <p className="mt-6 text-lg text-slate-400 leading-relaxed max-w-lg mx-auto">
-          14일 무료 체험 — 신용카드 필요 없음
+          한글 문서 체험은 가입 없이 가능합니다
           <br />
           기준 분석부터 갭 평가, 문서 생성까지 전 과정을 직접 경험해보세요
         </p>
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
           <Link
-            href="/register"
+            href="#sample"
             className="font-pretendard inline-flex items-center justify-center px-8 py-4 text-base text-white bg-gradient-to-r from-[#14b8a6] to-[#0d9488] rounded-xl hover:from-[#0d9488] hover:to-[#0f766e] transition-all shadow-lg shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-0.5"
           >
-            무료로 시작하기
+            한글 문서 체험
           </Link>
           <Link
             href="/login"

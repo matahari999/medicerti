@@ -6,6 +6,7 @@ import { Menu, X } from 'lucide-react'
 import MediLogo from '@/components/MediLogo'
 
 const NAV_ITEMS = [
+  { href: '#sample', label: '한글 체험' },
   { href: '#features', label: '기능' },
   { href: '#pricing', label: '가격' },
 ]
@@ -60,7 +61,7 @@ export function Header() {
                 href="/register"
                 className="font-pretendard inline-flex items-center justify-center px-5 py-2.5 text-sm text-white bg-gradient-to-r from-[#14b8a6] to-[#0d9488] rounded-lg hover:from-[#0d9488] hover:to-[#0f766e] transition-all shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 hover:-translate-y-px"
               >
-                무료로 시작하기
+                회원가입
               </Link>
             </div>
           </nav>
@@ -96,7 +97,7 @@ export function Header() {
             className="font-pretendard block text-center px-5 py-2.5 text-sm text-white bg-gradient-to-r from-[#14b8a6] to-[#0d9488] rounded-lg shadow-lg shadow-teal-500/25"
             onClick={() => setMenuOpen(false)}
           >
-            무료로 시작하기
+            회원가입
           </Link>
         </div>
       )}

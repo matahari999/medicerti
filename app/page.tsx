@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { Header } from '@/components/landing/Header'
 import { Hero } from '@/components/landing/Hero'
-import { ProblemSection } from '@/components/landing/ProblemSection'
+import { ReadinessCheck } from '@/components/landing/ReadinessCheck'
 import { FeaturesSection } from '@/components/landing/FeaturesSection'
 import { TrustSection } from '@/components/landing/TrustSection'
 import { PricingSection } from '@/components/landing/PricingSection'
@@ -10,12 +10,11 @@ import { CTASection } from '@/components/landing/CTASection'
 import { Footer } from '@/components/landing/Footer'
 
 export const metadata: Metadata = {
-  title: 'AccrediQ — 의료기관인증 갭 분석 플랫폼',
-  description:
-    '요양병원 4주기 인증 준비, AI가 기준 구조를 자동 정리하고 부족한 항목을 찾아 규정집 초안까지 작성합니다. 14일 무료 체험.',
+  title: '한글 문서 비서 | 요양병원·정신병원',
+  description: '병원 양식으로 회의록, 감염관리 규정집과 점검표를 만들고 HWPX로 내려받으세요.',
   openGraph: {
-    title: 'AccrediQ — 의료기관인증 갭 분석 플랫폼',
-    description: 'AI 기반 요양병원 인증 준비 솔루션. 기준 분석부터 갭 평가, 문서 생성까지 한 번에.',
+    title: '한글 문서 비서 | 요양병원·정신병원',
+    description: '요양병원과 정신병원을 위한 한글 문서 작성과 기준별 증빙 점검',
   },
 }
 
@@ -24,7 +23,11 @@ export default function LandingPage() {
     <>
       <Header />
       <Hero />
-      <ProblemSection />
+      <div className="bg-slate-100 px-4 py-14">
+        <div className="mx-auto max-w-2xl">
+          <ReadinessCheck />
+        </div>
+      </div>
       <FeaturesSection />
       <TrustSection />
       <PricingSection />

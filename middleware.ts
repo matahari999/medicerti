@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PROTECTED_PREFIXES = ['/dashboard', '/hospitals', '/settings', '/admin']
+const PROTECTED_PREFIXES = ['/writer', '/dashboard', '/hospitals', '/settings', '/admin']
 const AUTH_PATHS = ['/login', '/register', '/forgot-password']
 
 const CSP = [
@@ -25,6 +25,8 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
+
+  if (['/', '/draft.hwpx', '/minutes.hwpx'].includes(request.nextUrl.pathname)) return addSecurityHeaders(supabaseResponse)
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

@@ -17,7 +17,7 @@ export function LoginForm() {
     setPending(true)
     setError(null)
     const result = await loginAction(null, formData)
-    if (result.success) { router.push('/dashboard'); return }
+    if (result.success) { router.push(new URLSearchParams(window.location.search).get('redirectTo') === '/writer' ? '/writer' : '/dashboard'); return }
     if (result.error) setError(result.error)
     setPending(false)
   }
