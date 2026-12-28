@@ -13,8 +13,8 @@ const clean = (s: string) =>
     .trim()
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 
-async function read(url: string) {
-  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+async function read(url: string, options: RequestInit = {}) {
+  const r = await fetch(url, { ...options, cache: 'no-store', signal: AbortSignal.timeout(5000) })
   if (!r.ok) throw Error()
   return r
 }
@@ -63,22 +63,39 @@ export async function law(name: string, articles: string[]): Promise<Entry> {
 async function notices(kind: Kind): Promise<Entry[]> {
   try {
     const json = await (
-      await read('https://www.koiha.or.kr/web/contents/board/list.do?boardCd=notice&limitRecords=50&pageNo=1')
+      await read('https://www.koiha.or.kr/web/contents/board/list.do', {
+        method: 'POST',
+        headers: { AJAX: 'true' },
+        body: new URLSearchParams({ boardCd: 'notice', limitRecords: '50', pageNo: '1' }),
+      })
     ).json()
     if (String(json.resultCode) !== '0' || !json.records?.length) throw Error()
-    const rows = json.records
-      .filter(
-        (x: { tit: string }) =>
-          /기준|개정|인증|평가|지침/.test(x.tit) &&
-          !(kind === 'nursing' ? /정신병원/ : /요양병원/).test(x.tit),
-      )
+    type Notice = { tit: string; publicStDt: string; content: string; boardId: string }
+    const target = kind === 'nursing' ? /요양병원/ : /정신의료기관|정신병원/
+    const rows = (json.records as Notice[])
+      .filter((x) => target.test(x.tit) && /기준|개정|공표|조사|인증|평가|지침/.test(x.tit))
+      .sort((a, b) => b.publicStDt.localeCompare(a.publicStDt))
       .slice(0, 5)
     if (!rows.length) throw Error()
-    return rows.map((x: { tit: string; publicStDt: string }) => ({
-      label: '인증원 공지 ' + x.publicStDt.slice(0, 10),
-      url: board,
-      text: clean(x.tit).slice(0, 150) + ' · 첨부 원문 확인 필요',
-    }))
+    return rows.map((x) => {
+      const title = clean(x.tit).replaceAll('&#40;', '(').replaceAll('&#41;', ')').slice(0, 130)
+      const excerpt = (x.content ?? '')
+        .split(/\r?\n/)
+        .map(clean)
+        .filter(
+          (line) =>
+            /^(?:□|○|·|-)?\s*(?:적용|대상|시행|주요 변경|개정 내용)/.test(line) &&
+            !/@|\d{2,3}-\d{3,4}-\d{4}/.test(line),
+        )
+        .slice(0, 4)
+      return {
+        label: '인증원 공지 ' + x.publicStDt.slice(0, 10) + ' · ' + title,
+        url:
+          'https://www.koiha.or.kr/web/kr/community/notice_view.do?boardCd=notice&boardId=' +
+          encodeURIComponent(x.boardId),
+        text: [...excerpt, '공지 일부 발췌 · 조사 종류와 첨부 원문 확인 필요'].join('\n').slice(0, 550),
+      }
+    })
   } catch {
     return [
       {

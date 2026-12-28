@@ -255,12 +255,18 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               법령·인증기준·사례 조회
             </button>
             <p className="text-xs text-slate-600">
-              AI 없이도 조회할 수 있습니다. 일부 조문과 보관 자료이므로 적용 대상과 최신 공지는 원문에서
-              확인하세요.
+              AI 없이도 조회할 수 있습니다. 인증원 공개 공지 50건 중 해당 종별 공지를 최대 5건 표시합니다.
+              일부 조문과 보관 자료이므로 적용 대상과 최신 공지는 원문에서 확인하세요.
             </p>
             {basis && (
               <section className="rounded-xl bg-slate-50 p-3 text-sm">
                 <strong>작성 근거 검토 · {basis.checked}</strong>
+                {h.psy && (
+                  <p className="text-amber-800">
+                    정신병원 인증과 정신의료기관 평가는 별개입니다. 아래 6주기 자료는 평가용입니다. 조사
+                    종류와 적용 연도를 먼저 확인하세요.
+                  </p>
+                )}
                 {basis.entries.map((item, i) => (
                   <details key={i} open={item.warning} className="border-b py-2">
                     <summary className={item.warning ? 'cursor-pointer text-amber-800' : 'cursor-pointer'}>
