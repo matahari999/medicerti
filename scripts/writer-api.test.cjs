@@ -62,6 +62,8 @@ const call = (numbers = []) =>
     process.env.ANTHROPIC_API_KEY = 'test'
     global.fetch = async () => Response.json({ stop_reason: 'max_tokens' })
     assert.equal((await call()).status, 502)
+    global.fetch = async () => Response.json({ error: { message: 'Your credit balance is too low' } }, { status: 400 })
+    assert.equal((await call()).status, 402)
     global.fetch = async (url, init) => {
       assert.equal(url, 'https://api.anthropic.com/v1/messages')
       assert.equal(init.headers['x-api-key'], 'test')

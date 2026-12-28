@@ -89,6 +89,14 @@ export async function POST(req: Request) {
         { error: 'AI 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.' },
         { status: 429 },
       )
+    if (response.status === 400 || response.status === 402) {
+      const details = await response.json().catch(() => null)
+      if (response.status === 402 || /credit balance is too low|insufficient credits/i.test(details?.error?.message ?? ''))
+        return Response.json(
+          { error: 'Claude API 크레딧이 부족합니다. 관리자에게 잔액 확인을 요청하세요.' },
+          { status: 402 },
+        )
+    }
     if (!response.ok) throw Error()
     const result = await response.json()
     if (result.stop_reason !== 'tool_use') throw Error()
