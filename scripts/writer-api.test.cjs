@@ -36,6 +36,7 @@ new Function('exports', compile(fs.readFileSync('lib/constants.ts', 'utf8')))(co
 const claude = {}
 new Function('exports', 'require', compile(fs.readFileSync('lib/claude.ts', 'utf8')))(claude, () => constants)
 const modules = {
+  '@/lib/writerEvidence': { evidence: async () => ({ checked: 'test', entries: [] }) },
   '@/lib/claude': claude,
   '@/lib/supabase/server': { createClient: async () => db },
   '@/lib/constants': constants,
@@ -43,7 +44,7 @@ const modules = {
   '@/lib/sourcePages.json': require('../lib/sourcePages.json'),
 }
 new Function('exports', 'require', compile(source))(moduleExports, (name) => modules[name] || require(name))
-const call = (numbers = []) =>
+const call = (numbers = [], preview = false) =>
   moduleExports.POST({
     json: async () => ({
       hospitalId: '00000000-0000-4000-8000-000000000001',
@@ -51,6 +52,7 @@ const call = (numbers = []) =>
       notes: '',
       previous: '',
       numbers,
+      preview,
     }),
   })
 ;(async () => {
@@ -59,14 +61,17 @@ const call = (numbers = []) =>
   assert.equal((await call(['12.1'])).status, 400)
   const live = process.argv.includes('--live')
   if (!live) {
+    assert.equal((await (await call([], true)).json()).checked, 'test')
     process.env.ANTHROPIC_API_KEY = 'test'
     global.fetch = async () => Response.json({ stop_reason: 'max_tokens' })
     assert.equal((await call()).status, 502)
-    global.fetch = async () => Response.json({ error: { message: 'Your credit balance is too low' } }, { status: 400 })
+    global.fetch = async () =>
+      Response.json({ error: { message: 'Your credit balance is too low' } }, { status: 400 })
     assert.equal((await call()).status, 402)
     global.fetch = async (url, init) => {
       assert.equal(url, 'https://api.anthropic.com/v1/messages')
       assert.equal(init.headers['x-api-key'], 'test')
+      assert.equal(JSON.parse(JSON.parse(init.body).messages[0].content).basis.checked, 'test')
       assert.equal(JSON.parse(init.body).tool_choice.name, 'submit_documents')
       return Response.json({
         stop_reason: 'tool_use',

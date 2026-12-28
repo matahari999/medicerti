@@ -89,6 +89,10 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const [message, tell] = useState('')
   const [extra, change] = useState('')
   const [consent, allow] = useState(false)
+  const [basis, showBasis] = useState<{
+    checked: string
+    entries: { label: string; url?: string; text: string; warning?: boolean }[]
+  } | null>(null)
   const selected = docs[index]
   const refs = pages[kind].filter((row) => sources.includes(row.no))
   const cite = (title: string) =>
@@ -126,6 +130,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
     }
   }
   function request(value: string) {
+    showBasis(null)
     ask(value)
     const q = value.replace(/\s/g, '')
     setNumbers(
@@ -134,14 +139,27 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           (x) =>
             (/감염/.test(q) && x.no.startsWith('7.')) ||
             (/운영위원회/.test(q) && x.no === '8.1') ||
+            (/소방|화재|대피|피난/.test(q) && x.title.includes('화재')) ||
+            (/의무기록/.test(q) && x.no.startsWith('11.')) ||
             (/낙상/.test(q) && x.title.includes('낙상')) ||
             (h.psy && /격리|강박/.test(q) && ['3.7', '3.8'].includes(x.no)),
         )
         .map((x) => x.no),
     )
   }
-  function open(items: Doc[]) {
-    setDocs(items)
+  function open(items: Doc[], generated = false) {
+    const audit =
+      basis && !generated
+        ? [
+            '자료 조회 기록 · ' + basis.checked + ' (적용 여부 별도 검토)',
+            ...new Set(basis.entries.map((x) => (x.warning ? '[확인 필요] ' : '') + x.label)),
+          ].join('\n')
+        : ''
+    setDocs(
+      items.map((d) =>
+        audit && /규정|지침|사례집|검토표/.test(d.title) ? { ...d, body: d.body + '\n\n' + audit } : d,
+      ),
+    )
     choose(0)
     bind(numbers)
     change('')
@@ -149,26 +167,32 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   function edit(doc: Doc) {
     setDocs(docs.map((x, i) => (i === index ? doc : x)))
   }
-  function generate(revise = false) {
+  function generate(revise = false, preview = false) {
     return run(async () => {
       const res = await fetch('/api/writer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           hospitalId: h.id,
+          preview,
           request: revise ? extra : prompt,
-          notes,
+          notes: preview ? '' : notes,
           previous: revise ? selected.title + '\n' + selected.body : '',
           numbers: revise ? sources : numbers,
         }),
       })
       const json = await res.json()
       if (!res.ok) throw Error(json.error)
+      if (preview) {
+        showBasis(json)
+        return
+      }
+      showBasis(json.basis ?? null)
       if (revise) {
         if (json.docs.length !== 1) throw Error('수정할 문서는 하나만 요청하세요.')
         edit(json.docs[0])
         change('')
-      } else open(json.docs)
+      } else open(json.docs, true)
     })
   }
   async function exportDocs(items: Doc[]) {
@@ -212,6 +236,9 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               {[
                 '운영위원회 회의록',
                 '감염관리 규정집과 점검표',
+                '화재 발생 시 야간 대피 지침서',
+                '손위생 감염관리 사례집',
+                '감염관리 규정 개정 검토표',
                 h.psy ? '격리 및 강박 기록 검토표' : '낙상 예방 교육일지',
               ].map((x) => (
                 <button className={btn} key={x} onClick={() => request(x + ' 만들어줘')}>
@@ -219,6 +246,37 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              disabled={busy || !prompt.trim() || h.role === 'viewer'}
+              onClick={() => generate(false, true)}
+              className={btn}
+            >
+              법령·인증기준·사례 조회
+            </button>
+            <p className="text-xs text-slate-600">
+              AI 없이도 조회할 수 있습니다. 일부 조문과 보관 자료이므로 적용 대상과 최신 공지는 원문에서
+              확인하세요.
+            </p>
+            {basis && (
+              <section className="rounded-xl bg-slate-50 p-3 text-sm">
+                <strong>작성 근거 검토 · {basis.checked}</strong>
+                {basis.entries.map((item, i) => (
+                  <details key={i} open={item.warning} className="border-b py-2">
+                    <summary className={item.warning ? 'cursor-pointer text-amber-800' : 'cursor-pointer'}>
+                      {item.warning ? '확인 필요 · ' : ''}
+                      {item.label}
+                    </summary>
+                    <p className="my-2 whitespace-pre-wrap text-xs leading-5">{item.text}</p>
+                    {item.url && (
+                      <a className="text-teal-800 underline" href={item.url} target="_blank" rel="noreferrer">
+                        공식 원문 열기
+                      </a>
+                    )}
+                  </details>
+                ))}
+              </section>
+            )}
             <details>
               <summary className="cursor-pointer text-sm font-semibold">
                 참고 기준 선택 · {numbers.join(', ') || '미지정'}
@@ -232,9 +290,10 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                     <input
                       type="checkbox"
                       checked={numbers.includes(x.no)}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        showBasis(null)
                         setNumbers(e.target.checked ? [...numbers, x.no] : numbers.filter((n) => n !== x.no))
-                      }
+                      }}
                     />{' '}
                     {x.no} {x.title} · 기준서 {x.standard} / 지침서 {x.guide}쪽{' '}
                     {x.topics.length > 0 && (
@@ -301,8 +360,8 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
             </label>
             <label className="block text-xs leading-relaxed">
               <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 환자·직원
-              식별정보를 제거했습니다. 요청문, 메모, 병원 종별·병상·부서, 선택 기준과 수정 시 현재 초안을
-              Claude에 전송합니다.
+              식별정보를 제거했습니다. 요청문, 메모, 병원 종별·병상·부서, 선택 기준, 법령·기준 발췌와 사례
+              키워드, 수정 시 현재 초안을 Claude에 전송합니다.
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -321,7 +380,57 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                 disabled={!prompt.trim()}
                 className={btn}
                 onClick={() => {
-                  const title = parseRequest(prompt)?.title || prompt
+                  const title = /사례집|개정 검토표|지침서/.test(prompt)
+                    ? prompt.replace(/\s*만들어줘$/, '')
+                    : parseRequest(prompt)?.title || prompt
+                  if (/사례집|개정 검토표|지침서/.test(title)) {
+                    const selectedRefs = pages[kind].filter((x) => numbers.includes(x.no))
+                    const topics = selectedRefs.length
+                      ? selectedRefs.map(
+                          (x) =>
+                            x.no +
+                            ' ' +
+                            x.title +
+                            ' (지침서 ' +
+                            x.guide +
+                            '쪽)' +
+                            (x.topics.length ? '\n검토 항목 · ' + x.topics.join(', ') : ''),
+                        )
+                      : [title]
+                    const body = topics
+                      .map((topic) =>
+                        [
+                          topic,
+                          ...(/사례집/.test(title)
+                            ? [
+                                '사례 출처와 확인일  __________    검토 부서  __________',
+                                '관찰된 사실과 증빙  [확인 필요]',
+                                '해당 기준과 차이  __________    영향 범위  __________',
+                                '원인 검토와 개선안  __________    책임자와 기한  __________',
+                                '재점검 방법과 결과  __________',
+                              ]
+                            : /개정 검토표/.test(title)
+                              ? [
+                                  '현행 문구와 문서번호  __________',
+                                  '변경 근거 및 시행일  [확인 필요]    적용 대상  __________',
+                                  '개정 제안 문구  __________    검토자  __________',
+                                  '변경 서식과 교육 대상  __________    시행 전 점검일  __________',
+                                ]
+                              : [
+                                  '적용 대상 및 업무 시작 조건  __________',
+                                  '1. 근무조별 담당자와 대체 담당자, 연락망을 대조한다.',
+                                  '2. 기관 승인 절차와 준비 사항을 확인한다. 세부 행동 순서  [확인 필요]',
+                                  '3. 예외 발생 시 보고 대상과 인계할 내용을 기록한다. 보고 경로  __________',
+                                  '4. 수행 시각, 담당자, 미완료 사유를 기록하고 재확인자를 지정한다.',
+                                  '관련 서식과 보관 위치  __________    재점검일  __________',
+                                ]),
+                        ].join('\n'),
+                      )
+                      .join('\n\n')
+                    open([{ title, body: [body, notes].filter(Boolean).join('\n\n') }])
+                    tell('검토용 빈 서식입니다. 실제 사례와 승인된 절차를 입력하세요.')
+                    return
+                  }
                   if (!/회의\s*록/.test(title) && numbers.length && /규정|지침|점검표/.test(title)) {
                     const name = title.replace(/(규정집|규정|지침서|점검표).*$/, '$1')
                     open(
