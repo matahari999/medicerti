@@ -16,7 +16,7 @@ export function standardDraft(title: string, refs: Source[], notes: string) {
         ].join('\n'),
       ),
       '재점검일  __________      검토자  __________',
-    ].join('\n\n'),
+    ].join('\n'),
   }
   if (/점검표$/.test(title)) return [checklist]
   if (!/규정|지침/.test(title)) return [{ title, body: notes || empty }]
@@ -45,6 +45,6 @@ export function standardDraft(title: string, refs: Source[], notes: string) {
     '6. 기록 및 개정 관리',
     '관련 서식, 보관 부서 및 보관 기간  ' + empty + '\n개정 사유, 변경 내용 및 승인 기록  ' + empty,
     '이 초안은 기준 색인을 이용해 구성했습니다. 적용 여부와 세부 절차는 해당 지침서 원문 및 병원 운영 방식과 대조하세요.',
-  ].join('\n\n')
+  ].join('\n')
   return [{ title, body }, checklist]
 }

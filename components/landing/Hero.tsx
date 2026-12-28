@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { ArrowRight, Download, FileText } from 'lucide-react'
 import { renderHwpx } from '@/lib/hancom'
-import { draftMinutes } from '@/lib/documentRequest'
+import { minutesBody } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
 import pages from '@/lib/sourcePages.json'
 
@@ -36,7 +36,7 @@ export function Hero() {
         근거: refs.map((x) => x.no + ' (기준서 ' + x.standard + '쪽 · 지침서 ' + x.guide + '쪽)').join(', '),
         본문: choice
           ? standardDraft(title, refs, '')[0].body
-          : draftMinutes(hospital, title, {}).split('\n\n').slice(3).join('\n\n').replace(/^## /gm, ''),
+          : minutesBody({}),
       })
       const link = document.createElement('a')
       link.href = URL.createObjectURL(new Blob([new Uint8Array(file)]))

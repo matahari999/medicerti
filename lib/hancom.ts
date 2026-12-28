@@ -87,7 +87,7 @@ export function renderHwpx(bytes: Uint8Array, fields: Record<string, string>) {
       for (const match of matches.reverse()) {
         const key = match[1].trim()
         if (key === '본문') bodies++
-        const value = (Object.hasOwn(fields, key) && fields[key]?.trim()) || '[확인 필요 · ' + key + ']'
+        const value = (Object.hasOwn(fields, key) && fields[key]?.trim()) || '[확인 필요]'
         const start = match.index!,
           end = start + match[0].length
         let offset = 0

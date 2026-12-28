@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { zipSync } from 'fflate'
 import { readHwpx, renderHwpx } from '@/lib/hancom'
 import pages from '@/lib/sourcePages.json'
-import { minuteFields, draftMinutes, parseRequest } from '@/lib/documentRequest'
+import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
 import Dictate from './Dictate'
 import Review from './Review'
@@ -319,7 +319,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                     return
                   }
                   const text = /회의\s*록/.test(title)
-                    ? draftMinutes(h.name, title, { ...meeting, '논의 내용': notes })
+                    ? minutesBody({ ...meeting, '논의 내용': notes })
                     : notes
                   open([{ title, body: text || '[확인 필요]' }])
                 }}
