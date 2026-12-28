@@ -8,6 +8,7 @@ import MediLogo from '@/components/MediLogo'
 import { cn } from '@/lib/utils'
 
 const mobileNav = [
+  { href: '/writer', label: '한글 문서 비서', icon: BookOpen },
   { href: '/dashboard',     label: '대시보드',   icon: LayoutDashboard },
   { href: '/hospitals',     label: '병원 관리',   icon: Building2 },
   { href: '/compare',       label: '병원간 비교',  icon: BarChart3 },

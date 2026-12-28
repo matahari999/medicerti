@@ -16,6 +16,7 @@ const navGroups = [
   {
     label: '인증 준비',
     items: [
+      { href: '/writer', label: '한글 문서 비서', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
       { href: '/generate',   label: '문서 생성',  icon: <Sparkles className="w-4 h-4 shrink-0" /> },
       { href: '/inspection', label: '점검표 생성', icon: <CalendarCheck className="w-4 h-4 shrink-0" /> },
       { href: '/standards',  label: '인증기준집', icon: <BookOpen className="w-4 h-4 shrink-0" /> },

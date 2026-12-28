@@ -1,0 +1,506 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import Link from 'next/link'
+import { zipSync } from 'fflate'
+import { readHwpx, renderHwpx } from '@/lib/hancom'
+import pages from '@/lib/sourcePages.json'
+import { minuteFields, draftMinutes, parseRequest } from '@/lib/documentRequest'
+import { standardDraft } from '@/lib/standardDraft'
+import Dictate from './Dictate'
+import Review from './Review'
+
+type Hospital = { id: string; name: string; psy: boolean; role: string }
+type Doc = { title: string; body: string }
+const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
+const btn =
+  'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:border-teal-600 disabled:opacity-50'
+const primary = 'rounded-lg bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50'
+const labels = [
+  '문서번호',
+  '담당부서',
+  '검토자',
+  '승인자',
+  '제정일',
+  '개정일',
+  '시행일',
+  '검토주기',
+  '검토예정일',
+]
+const fileName = (s: string) => s.replace(/[^가-힣a-zA-Z0-9 _.-]/g, '_').slice(0, 90)
+const download = (name: string, data: Uint8Array) => {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([new Uint8Array(data)]))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+export default function Writer({ hospitals, userId }: { hospitals: Hospital[]; userId: string }) {
+  const [id, select] = useState(hospitals[0]?.id)
+  const h = hospitals.find((x) => x.id === id)
+  return (
+    <main className="mx-auto max-w-6xl space-y-5 pb-14 text-slate-900">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-teal-700">AccrediQ · 한글 문서</p>
+          <h1 className="text-2xl font-bold">인증 문서 비서</h1>
+        </div>
+        {h && (
+          <label>
+            소속 병원{' '}
+            <select className={btn} value={id} onChange={(e) => select(e.target.value)}>
+              {hospitals.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <Link className={btn} href="/hospitals/new">
+          병원 등록
+        </Link>
+      </header>
+      {h ? (
+        <Desk key={h.id} h={h} userId={userId} />
+      ) : (
+        <p>등록된 요양병원 또는 정신병원이 필요합니다. 소속 정보를 확인해 주세요.</p>
+      )}
+    </main>
+  )
+}
+
+function Desk({ h, userId }: { h: Hospital; userId: string }) {
+  const kind = h.psy ? 'psychiatric' : 'nursing'
+  const cycle = h.psy ? '정신의료기관 6주기' : '요양병원 4주기 Ver. 4.1'
+  const storage = 'writer-v1:' + userId + ':' + h.id
+  const [template, setTemplate] = useState('')
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [prompt, ask] = useState('')
+  const [meeting, setMeeting] = useState<Record<string, string>>({})
+  const [notes, note] = useState('')
+  const [old, compare] = useState('')
+  const [docs, setDocs] = useState<Doc[]>([])
+  const [index, choose] = useState(0)
+  const [numbers, setNumbers] = useState<string[]>([])
+  const [sources, bind] = useState<string[]>([])
+  const [busy, wait] = useState(false)
+  const [message, tell] = useState('')
+  const [extra, change] = useState('')
+  const [consent, allow] = useState(false)
+  const selected = docs[index]
+  const refs = pages[kind].filter((row) => sources.includes(row.no))
+  const citation = refs
+    .map((x) => x.no + ' (기준서 PDF ' + x.standard + '쪽, 지침서 PDF ' + x.guide + '쪽)')
+    .join(', ')
+  const fieldMap = { ...fields, 병원명: h.name, 기준: cycle, 근거: citation || '[확인 필요]' }
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storage) || '{}')
+      setTemplate(saved.template || '')
+      setFields(saved.fields || {})
+    } catch {
+      tell('저장된 양식을 읽지 못했습니다. 다시 등록하세요.')
+    }
+  }, [storage])
+  const run = async (fn: () => Promise<void>) => {
+    tell('')
+    wait(true)
+    try {
+      await fn()
+    } catch (e) {
+      tell(e instanceof Error ? e.message : '처리할 수 없습니다.')
+    } finally {
+      wait(false)
+    }
+  }
+  function request(value: string) {
+    ask(value)
+    const q = value.replace(/\s/g, '')
+    setNumbers(
+      pages[kind]
+        .filter(
+          (x) =>
+            (/감염/.test(q) && x.no.startsWith('7.')) ||
+            (/운영위원회/.test(q) && x.no === '8.1') ||
+            (/낙상/.test(q) && x.title.includes('낙상')) ||
+            (h.psy && /격리|강박/.test(q) && ['3.7', '3.8'].includes(x.no)),
+        )
+        .map((x) => x.no),
+    )
+  }
+  function open(items: Doc[]) {
+    setDocs(items)
+    choose(0)
+    bind(numbers)
+    change('')
+  }
+  function edit(doc: Doc) {
+    setDocs(docs.map((x, i) => (i === index ? doc : x)))
+  }
+  function generate(revise = false) {
+    return run(async () => {
+      const res = await fetch('/api/writer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hospitalId: h.id,
+          request: revise ? extra : prompt,
+          notes,
+          previous: revise ? selected.title + '\n' + selected.body : '',
+          numbers: revise ? sources : numbers,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw Error(json.error)
+      if (revise) {
+        if (json.docs.length !== 1) throw Error('수정할 문서는 하나만 요청하세요.')
+        edit(json.docs[0])
+        change('')
+      } else open(json.docs)
+    })
+  }
+  async function exportDocs(items: Doc[]) {
+    const custom = template ? Uint8Array.from(atob(template.split(',')[1]), (c) => c.charCodeAt(0)) : null
+    const files: Record<string, Uint8Array> = {}
+    for (const [i, x] of items.entries()) {
+      const name = i + 1 + '_' + fileName(x.title) + '.hwpx'
+      const bytes =
+        custom ??
+        new Uint8Array(
+          await (await fetch(/회의\s*록/.test(x.title) ? '/minutes.hwpx' : '/draft.hwpx')).arrayBuffer(),
+        )
+      files[name] = renderHwpx(bytes, { ...fieldMap, 제목: x.title, 본문: x.body })
+    }
+    if (items.length === 1) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
+    else download(fileName(h.name) + '_문서.zip', zipSync(files))
+  }
+  return (
+    <>
+      <fieldset disabled={busy} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="min-w-0 space-y-4">
+          <section className="space-y-3 rounded-2xl border bg-white p-5">
+            <p className="text-sm font-bold text-teal-800">{cycle}</p>
+            <label className="block font-bold">
+              어떤 문서가 필요하세요?
+              <textarea
+                className={input + ' mt-2'}
+                value={prompt}
+                onChange={(e) => request(e.target.value)}
+                maxLength={500}
+                placeholder="감염관리 규정집과 점검표를 각각 만들어줘"
+              />
+            </label>
+            <Dictate onText={request} />
+            <div className="flex flex-wrap gap-2">
+              {[
+                '운영위원회 회의록',
+                '감염관리 규정집과 점검표',
+                h.psy ? '격리 및 강박 기록 검토표' : '낙상 예방 교육일지',
+              ].map((x) => (
+                <button className={btn} key={x} onClick={() => request(x + ' 만들어줘')}>
+                  {x}
+                </button>
+              ))}
+            </div>
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold">
+                참고 기준 선택 · {numbers.join(', ') || '미지정'}
+              </summary>
+              <p className="my-2 text-xs">
+                종별 기준 제목과 PDF 페이지 색인입니다. 추천 항목과 적용 여부를 확인하세요.
+              </p>
+              <div className="max-h-60 overflow-auto">
+                {pages[kind].map((x) => (
+                  <label key={x.no} className="block py-1 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={numbers.includes(x.no)}
+                      onChange={(e) =>
+                        setNumbers(e.target.checked ? [...numbers, x.no] : numbers.filter((n) => n !== x.no))
+                      }
+                    />{' '}
+                    {x.no} {x.title} · 기준서 {x.standard} / 지침서 {x.guide}쪽{' '}
+                    {x.topics.length > 0 && (
+                      <span className="block text-xs text-slate-500">
+                        해당 쪽 키워드 · {x.topics.join(' · ')}
+                      </span>
+                    )}
+                  </label>
+                ))}
+              </div>
+            </details>
+            {/회의\s*록/.test(prompt) && (
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold">
+                  회의 세부 정보 · 기기 내 직접 작성 전용
+                </summary>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {minuteFields
+                    .filter((k) => k !== '논의 내용')
+                    .map((k) => (
+                      <label className="text-xs" key={k}>
+                        {k}
+                        <input
+                          className={input}
+                          value={meeting[k] || ''}
+                          onChange={(e) => setMeeting({ ...meeting, [k]: e.target.value })}
+                        />
+                      </label>
+                    ))}
+                </div>
+              </details>
+            )}
+            <label className="block text-sm">
+              회의 메모 또는 기존 규정 발췌
+              <textarea
+                className={input}
+                rows={5}
+                maxLength={16000}
+                value={notes}
+                onChange={(e) => note(e.target.value)}
+                placeholder="실제 논의 내용, 결정 사항 또는 병원별 운영 절차를 입력하세요."
+              />
+            </label>
+            <label className="block text-sm">
+              기존 HWPX 불러오기 · 개정 비교
+              <input
+                type="file"
+                accept=".hwpx"
+                className={input}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f)
+                    void run(async () => {
+                      const text = readHwpx(new Uint8Array(await f.arrayBuffer()))
+                      if (!text.trim()) throw Error('본문을 읽을 수 없습니다.')
+                      compare(text)
+                      note(text.slice(0, 16000))
+                      allow(false)
+                      if (text.length > 16000)
+                        tell('처음 16,000자만 메모에 넣었습니다. 필요한 범위로 편집하세요.')
+                    })
+                }}
+              />
+            </label>
+            <label className="block text-xs leading-relaxed">
+              <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 환자·직원
+              식별정보를 제거했습니다. 요청문, 메모, 병원 종별·병상·부서, 선택 기준과 수정 시 현재 초안을
+              Gemini에 전송합니다.
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={
+                  !consent ||
+                  !prompt.trim() ||
+                  h.role === 'viewer' ||
+                  (Object.values(meeting).some(Boolean) && /회의\s*록/.test(prompt))
+                }
+                className={primary}
+                onClick={() => generate()}
+              >
+                AI 초안 작성
+              </button>
+              <button
+                disabled={!prompt.trim()}
+                className={btn}
+                onClick={() => {
+                  const title = parseRequest(prompt)?.title || prompt
+                  if (!/회의\s*록/.test(title) && numbers.length && /규정|지침|점검표/.test(title)) {
+                    const name = title.replace(/(규정집|규정|지침서|점검표).*$/, '$1')
+                    open(
+                      standardDraft(
+                        name,
+                        pages[kind].filter((x) => numbers.includes(x.no)),
+                        notes,
+                      ),
+                    )
+                    tell('AI를 사용하지 않고 기준 색인으로 작성했습니다. 확인 필요 항목을 채워 주세요.')
+                    return
+                  }
+                  const text = /회의\s*록/.test(title)
+                    ? draftMinutes(h.name, title, { ...meeting, '논의 내용': notes })
+                    : notes
+                  open([{ title, body: text || '[확인 필요]' }])
+                }}
+              >
+                AI 없이 초안 만들기
+              </button>
+            </div>
+          </section>
+          <details className="space-y-3 rounded-2xl border bg-white p-5">
+            <summary className="cursor-pointer font-bold">
+              기관 양식 · {template ? '등록 양식' : '기본 양식 자동 선택'}
+            </summary>
+            <a className="text-sm text-teal-800 underline" href="/draft.hwpx" download>
+              기본 규정 양식 받기
+            </a>{' '}
+            ·{' '}
+            <a className="text-sm text-teal-800 underline" href="/minutes.hwpx" download>
+              회의록 양식 받기
+            </a>
+            <p className="text-xs leading-5">
+              HWP는 한글에서 HWPX로 저장하세요. 양식의 제목과 본문 위치에 각각 {'{{제목}}'}, {'{{본문}}'}을
+              넣고 표에는 {'{{병원명}}'}, {'{{기준}}'}, {'{{근거}}'} 또는 아래 항목명을 같은 방식으로
+              넣으세요. 다른 내용은 그대로 남으므로 빈 양식만 사용하세요.
+            </p>
+            <input
+              aria-label="병원 양식"
+              className={input}
+              type="file"
+              accept=".hwpx"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f)
+                  void run(async () => {
+                    if (f.size > 3000000) throw Error('양식은 3MB 이하로 준비하세요.')
+                    renderHwpx(new Uint8Array(await f.arrayBuffer()), {
+                      ...fieldMap,
+                      제목: '검사',
+                      본문: '검사',
+                    })
+                    const url = await new Promise<string>((resolve, reject) => {
+                      const r = new FileReader()
+                      r.onload = () => resolve(String(r.result))
+                      r.onerror = () => reject(Error('읽기 실패'))
+                      r.readAsDataURL(f)
+                    })
+                    setTemplate(url)
+                    tell('양식을 적용했습니다. 다음 방문에도 사용하려면 저장하세요.')
+                  })
+              }}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              {labels.map((x) => (
+                <label key={x} className="text-xs">
+                  {x}
+                  <input
+                    className={input}
+                    value={fields[x] || ''}
+                    onChange={(e) => setFields({ ...fields, [x]: e.target.value })}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-xs">개인 기기에서만 저장하세요. 로그아웃해도 이 브라우저에 남습니다.</p>
+            <button
+              className={btn}
+              onClick={() =>
+                run(async () => {
+                  localStorage.setItem(storage, JSON.stringify({ template, fields }))
+                  tell('이 기기에 병원별로 저장했습니다.')
+                })
+              }
+            >
+              양식과 항목 저장
+            </button>
+            <button
+              className={btn}
+              onClick={() => {
+                setFields({})
+                setTemplate('')
+                localStorage.removeItem(storage)
+              }}
+            >
+              기본 양식으로 초기화
+            </button>
+          </details>
+        </div>
+        <section className="min-w-0 space-y-4 rounded-2xl border bg-white p-5">
+          <h2 className="font-bold">초안 검토 · {h.name}</h2>
+          {busy && <p role="status">처리 중입니다…</p>}
+          {message && (
+            <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm">
+              {message}
+            </p>
+          )}
+          {!selected ? (
+            <p className="text-sm text-slate-600">
+              작성한 문서가 여기에 표시됩니다. 관련 서식을 함께 요청하면 각각 검토하고 한 번에 내려받을 수
+              있습니다.
+            </p>
+          ) : (
+            <>
+              {docs.length > 1 && (
+                <div className="flex flex-wrap gap-1">
+                  {docs.map((d, i) => (
+                    <button className={btn} key={i} onClick={() => choose(i)}>
+                      {i === index ? '● ' : ''}
+                      {d.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input
+                aria-label="제목"
+                className={input}
+                value={selected.title}
+                onChange={(e) => edit({ ...selected, title: e.target.value })}
+              />
+              <textarea
+                aria-label="본문"
+                className={input + ' leading-6'}
+                rows={16}
+                value={selected.body}
+                onChange={(e) => edit({ ...selected, body: e.target.value })}
+              />
+              <p className="text-xs text-slate-600">
+                참고 색인 · {citation || '기준 미지정'} · 원문과 실제 기록을 대조하세요.
+              </p>
+              {old && (
+                <details>
+                  <summary>기존 문서와 변경된 줄 비교</summary>
+                  {[
+                    ['기존에만 있음', old, selected.body],
+                    ['초안에만 있음', selected.body, old],
+                  ].map(([key, a, b]) => {
+                    const lines = new Set(b.split('\n').map((s) => s.trim()))
+                    return (
+                      <div key={key}>
+                        <b>{key}</b>
+                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                          {a
+                            .split('\n')
+                            .filter((s) => s.trim() && !lines.has(s.trim()))
+                            .join('\n')}
+                        </pre>
+                      </div>
+                    )
+                  })}
+                </details>
+              )}
+              <div className="flex gap-2">
+                <input
+                  className={input}
+                  value={extra}
+                  placeholder="이 문서에 대한 수정 요청"
+                  onChange={(e) => change(e.target.value)}
+                />
+                <button
+                  className={btn + ' shrink-0'}
+                  disabled={!consent || !extra.trim() || h.role === 'viewer'}
+                  onClick={() => generate(true)}
+                >
+                  AI 수정
+                </button>
+              </div>
+              <button
+                className={primary}
+                disabled={!selected.title.trim() || !selected.body.trim()}
+                onClick={() => run(() => exportDocs([selected]))}
+              >
+                한글 HWPX 저장
+              </button>
+              {docs.length > 1 && (
+                <button className={btn} onClick={() => run(() => exportDocs(docs))}>
+                  전체 ZIP 저장
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </fieldset>
+      <Review hospitalId={h.id} userId={userId} draft={selected} />
+    </>
+  )
+}

@@ -1,0 +1,93 @@
+const fs = require('node:fs')
+const ts = require('typescript')
+const assert = require('node:assert/strict')
+const source = fs.readFileSync('app/api/writer/route.ts', 'utf8')
+const compile = (code) =>
+  ts.transpileModule(code, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      esModuleInterop: true,
+    },
+  }).outputText
+const moduleExports = {}
+let member = false
+const db = {
+  auth: { getUser: async () => ({ data: { user: { id: 'test' } } }) },
+  from(table) {
+    return {
+      select() {
+        return this
+      },
+      eq() {
+        return this
+      },
+      in() {
+        return this
+      },
+      async maybeSingle() {
+        return { data: table === 'hospitals' ? { type: 'psychiatric' } : member ? { role: 'manager' } : null }
+      },
+    }
+  },
+}
+const constants = {}
+new Function('exports', compile(fs.readFileSync('lib/constants.ts', 'utf8')))(constants)
+const modules = {
+  '@/lib/supabase/server': { createClient: async () => db },
+  '@/lib/constants': constants,
+  '@/lib/standardCatalog': { getCatalog: () => ({ chapters: [] }) },
+  '@/lib/sourcePages.json': require('../lib/sourcePages.json'),
+}
+new Function('exports', 'require', compile(source))(moduleExports, (name) => modules[name] || require(name))
+const call = (numbers = []) =>
+  moduleExports.POST({
+    json: async () => ({
+      hospitalId: '00000000-0000-4000-8000-000000000001',
+      request: '운영위원회 회의록 빈 서식 한 개만 만들어줘. 300자 이하.',
+      notes: '',
+      previous: '',
+      numbers,
+    }),
+  })
+;(async () => {
+  assert.equal((await call()).status, 403)
+  member = true
+  assert.equal((await call(['12.1'])).status, 400)
+  const live = process.argv.includes('--live')
+  if (!live) {
+    process.env.GEMINI_API_KEY = 'test'
+    global.fetch = async () => Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] })
+    assert.equal((await call()).status, 502)
+    global.fetch = async () =>
+      Response.json({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: { parts: [{ text: JSON.stringify([{ title: '회의록', body: '[확인 필요]' }]) }] },
+          },
+        ],
+      })
+  } else {
+    const send = global.fetch
+    global.fetch = async (...args) => {
+      try {
+        const r = await send(...args)
+        console.log('provider HTTP', r.status)
+        return r
+      } catch (e) {
+        console.log(e.cause?.code)
+        throw e
+      }
+    }
+  }
+  const response = await call()
+  assert.equal(response.status, 200)
+  const { docs } = await response.json()
+  assert.match(docs[0].title, /회의/)
+  console.log(
+    'PASS',
+    live ? 'live model, simulated membership' : 'simulated model and membership',
+    docs[0].body.length,
+  )
+})()

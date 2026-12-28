@@ -233,7 +233,7 @@ function GenerateForm({
           className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           required
         >
-          {(Object.entries(HOSPITAL_TYPE_LABELS) as [HospitalType, string][]).map(([key, label]) => (
+          {(Object.entries(HOSPITAL_TYPE_LABELS).filter(([k])=>['nursing','psychiatric'].includes(k)) as [HospitalType, string][]).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
@@ -634,7 +634,7 @@ export default function GeneratePage() {
           지능형 문서 생성 및 맞춤 기안
         </h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          병원 정보 입력 후 지능형 초안을 받아 실제 실무 규정집 양식으로 직접 다듬고 결재까지 원스톱으로 처리합니다.
+          <a href="/writer" className="font-bold text-teal-800 underline">병원 양식 HWPX 작성 · AI 수정 · 직원 결재는 한글 문서 비서에서 시작하세요.</a>
         </p>
       </div>
 

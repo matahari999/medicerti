@@ -1,4 +1,4 @@
-export const minuteFields = ['일시', '장소', '참석자', '안건', '논의 내용', '의결 사항', '후속 조치 및 담당자·기한', '작성자 및 검토자']
+export const minuteFields = ['일시', '장소', '참석자', '안건', '논의 내용', '의결 사항', '후속 조치 및 담당자·기한', '작성자 및 검토자', '회의 구분 및 차수', '지난 회의 개선사항', '다음 회의 일정']
 
 export function parseRequest(input: string) {
   const title = input.trim().replace(/\s*(?:만들어|작성해|생성해)\s*(?:줘|주세요)[.!?]*$/, '').trim()

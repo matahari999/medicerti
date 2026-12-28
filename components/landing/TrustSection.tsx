@@ -9,8 +9,8 @@ const points = [
   },
   {
     icon: Building2,
-    title: '6개 병원 종별 대응',
-    desc: '요양병원, 급성기 병원, 정신병원, 치과병원, 한방병원, 재활병원 각각의 인증 기준을 종별로 분기하여 제공합니다.',
+    title: '2개 병원 종별 대응',
+    desc: '요양병원 4주기와 정신의료기관 6주기 기준을 구분해 제공합니다.',
   },
   {
     icon: RefreshCw,
@@ -27,7 +27,7 @@ const points = [
 const badges = [
   { stat: '4주기', label: '인증 준비 지원' },
   { stat: '조사항목', label: '기준별 구조화' },
-  { stat: '6개', label: '병원 종별 지원' },
+  { stat: '2개', label: '병원 종별 지원' },
   { stat: '원문 기반', label: '실제 규정집 근거 생성' },
 ]
 
@@ -61,7 +61,7 @@ export function TrustSection() {
             <span className="text-teal-300">왜 이 구조인가</span>
           </h2>
           <p className="mt-4 text-lg text-slate-400">
-            메디인증은 실제 의료기관 인증 심사 경험과 의료법 체계를 기반으로 설계되었습니다
+            문서를 검토할 때 기준서와 지침서의 해당 페이지를 확인하세요
           </p>
         </Reveal>
 

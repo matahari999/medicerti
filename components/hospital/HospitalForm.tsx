@@ -113,6 +113,14 @@ export function HospitalForm({
           </div>
 
           <div className="space-y-1.5">
+            <Label htmlFor="type">병원 종별</Label>
+            <select id="type" name="type" className="w-full rounded-md border p-2 text-sm" defaultValue={defaultValues?.type ?? 'long_term_care'}>
+              <option value="long_term_care">요양병원</option>
+              <option value="psychiatric">정신병원</option>
+              {defaultValues?.type && !['long_term_care','psychiatric'].includes(defaultValues.type) && <option value={defaultValues.type}>기존 종별 유지</option>}
+            </select>
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="license_number">요양기관번호</Label>
             <Input
               id="license_number"
