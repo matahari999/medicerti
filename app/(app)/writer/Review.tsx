@@ -64,15 +64,13 @@ export default function Review({
     try {
       const insert = values instanceof FormData
       const q = insert
-        ? db
-            .from('writer_reviews')
-            .insert({
-              hospital_id: hospitalId,
-              title: draft?.title,
-              body: draft?.body,
-              reviewer_id: values.get('reviewer'),
-              due_date: values.get('due'),
-            })
+        ? db.from('writer_reviews').insert({
+            hospital_id: hospitalId,
+            title: draft?.title,
+            body: draft?.body,
+            reviewer_id: values.get('reviewer'),
+            due_date: values.get('due'),
+          })
         : db
             .from('writer_reviews')
             .update({ decision: values.decision })
@@ -91,7 +89,7 @@ export default function Review({
     }
   }
   return (
-    <details className="rounded-xl border bg-white p-5">
+    <details id="review" className="rounded-xl border bg-white p-5">
       <summary className="cursor-pointer font-bold">
         월별 결재 업무 · {month} · 대기 {rows.filter((r) => r.decision === 'pending').length}건
       </summary>
@@ -107,7 +105,8 @@ export default function Review({
           }}
         >
           <p className="text-sm">
-            현재 제목과 본문만 서버에 저장해 지정한 직원에게 보냅니다. 양식과 이후 수정은 포함되지 않습니다.
+            「{draft.title}」의 제목과 본문만 서버에 저장해 지정한 직원에게 보냅니다. 양식과 이후 수정은
+            포함되지 않습니다.
           </p>
           <select name="reviewer" className={btn} required>
             <option value="">결재자 선택</option>

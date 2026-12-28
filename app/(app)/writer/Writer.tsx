@@ -9,6 +9,7 @@ import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
 import Dictate from './Dictate'
 import Review from './Review'
+import Changes from './Changes'
 
 type Hospital = { id: string; name: string; psy: boolean; role: string }
 type Doc = { title: string; body: string }
@@ -37,6 +38,10 @@ const download = (name: string, data: Uint8Array) => {
 }
 export default function Writer({ hospitals, userId }: { hospitals: Hospital[]; userId: string }) {
   const [id, select] = useState(hospitals[0]?.id)
+  useEffect(() => {
+    const target = new URLSearchParams(location.search).get('hospital')
+    if (target && hospitals.some((x) => x.id === target)) select(target)
+  }, [hospitals])
   const h = hospitals.find((x) => x.id === id)
   return (
     <main className="mx-auto max-w-6xl space-y-5 pb-14 text-slate-900">
@@ -207,7 +212,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           )
       files[name] = renderHwpx(bytes, {
         ...fieldMap,
-        근거: cite(x.title) || '[확인 필요]',
+        근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title) || '[확인 필요]',
         제목: x.title,
         본문: x.body,
       })
@@ -217,6 +222,25 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   }
   return (
     <>
+      {h.role !== 'viewer' && (
+        <Changes
+          hospitalId={h.id}
+          prepare={(title, body) => {
+            if (docs.length && !window.confirm('현재 작업 중인 초안을 개정안으로 교체할까요?')) return
+            showBasis(null)
+            setDocs([{ title, body }])
+            choose(0)
+            bind([])
+            change('')
+            tell('비교표와 개정안을 확인한 뒤 아래 결재자와 기한을 선택하세요.')
+            const panel = document.getElementById('review') as HTMLDetailsElement | null
+            if (panel) {
+              panel.open = true
+              panel.scrollIntoView({ block: 'center' })
+            }
+          }}
+        />
+      )}
       <fieldset disabled={busy} className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div className="min-w-0 space-y-4">
           <section className="space-y-3 rounded-2xl border bg-white p-5">

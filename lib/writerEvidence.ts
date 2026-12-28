@@ -2,7 +2,14 @@ import { createClient } from '@supabase/supabase-js'
 
 type Kind = 'nursing' | 'psychiatric'
 type Section = { no: string; title: string }
-type Entry = { label: string; url?: string; text: string; warning?: boolean }
+type Entry = {
+  label: string
+  url?: string
+  text: string
+  warning?: boolean
+  articles?: string[]
+  revision?: string
+}
 const board = 'https://www.koiha.or.kr/web/kr/community/notice_board.do'
 const clean = (s: string) =>
   s
@@ -19,7 +26,7 @@ async function read(url: string, options: RequestInit = {}) {
   return r
 }
 
-export async function law(name: string, articles: string[]): Promise<Entry> {
+export async function law(name: string, articles: string[], monitor = false): Promise<Entry> {
   const url = 'https://www.law.go.kr/법령/' + name
   try {
     const page = await (await read(url)).text()
@@ -51,6 +58,7 @@ export async function law(name: string, articles: string[]): Promise<Entry> {
     const extracts = articles.map((no) => parts.find((p) => p.startsWith('제' + no + '조(')))
     if (extracts.some((p) => !p)) throw Error()
     return {
+      ...(monitor ? { articles: extracts.map((p) => p!.trim()) } : {}),
       label: name + ' · 시행 ' + date + ' · ' + articles.map((n) => '제' + n + '조').join(', '),
       url,
       text: extracts.map((p) => p!.slice(0, 1000) + (p!.length > 1000 ? ' …[이하 생략]' : '')).join('\n'),
@@ -60,7 +68,7 @@ export async function law(name: string, articles: string[]): Promise<Entry> {
   }
 }
 
-async function notices(kind: Kind): Promise<Entry[]> {
+export async function notices(kind: Kind, monitor = false): Promise<Entry[]> {
   try {
     const json = await (
       await read('https://www.koiha.or.kr/web/contents/board/list.do', {
@@ -70,12 +78,19 @@ async function notices(kind: Kind): Promise<Entry[]> {
       })
     ).json()
     if (String(json.resultCode) !== '0' || !json.records?.length) throw Error()
-    type Notice = { tit: string; publicStDt: string; content: string; boardId: string }
+    type Notice = {
+      tit: string
+      publicStDt: string
+      content: string
+      boardId: string
+      modDt?: string
+      repsFileId?: string
+    }
     const target = kind === 'nursing' ? /요양병원/ : /정신의료기관|정신병원/
     const rows = (json.records as Notice[])
       .filter((x) => target.test(x.tit) && /기준|개정|공표|조사|인증|평가|지침/.test(x.tit))
       .sort((a, b) => b.publicStDt.localeCompare(a.publicStDt))
-      .slice(0, 5)
+      .slice(0, monitor ? 50 : 5)
     if (!rows.length) throw Error()
     return rows.map((x) => {
       const title = clean(x.tit).replaceAll('&#40;', '(').replaceAll('&#41;', ')').slice(0, 130)
@@ -89,6 +104,7 @@ async function notices(kind: Kind): Promise<Entry[]> {
         )
         .slice(0, 4)
       return {
+        ...(monitor ? { revision: JSON.stringify([x.modDt, x.repsFileId, x.content]) } : {}),
         label: '인증원 공지 ' + x.publicStDt.slice(0, 10) + ' · ' + title,
         url:
           'https://www.koiha.or.kr/web/kr/community/notice_view.do?boardCd=notice&boardId=' +

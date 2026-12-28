@@ -1,0 +1,19 @@
+name: Regulation watch
+on:
+  schedule:
+    - cron: '17 21 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency: medicerti-regulation-watch
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Check official sources
+        env:
+          WATCH_TOKEN: ${{ secrets.MEDICERTI_WATCH_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 125 --retry 1 \
+            -H "Authorization: Bearer $WATCH_TOKEN" -X POST https://medicerti.vercel.app/api/regulation-watch
