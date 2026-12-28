@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 import { NEEDS_REVIEW_MARKER } from '@/lib/constants'
 import type { Hospital, RegulationTemplate } from '@/types/database.types'
 
@@ -36,11 +36,7 @@ export async function fillRegulationTemplate(
   template: Pick<RegulationTemplate, 'template_content' | 'variable_schema'>,
   hospital: Pick<Hospital, 'name' | 'bed_count' | 'departments' | 'staff_composition' | 'special_units' | 'operating_hours'>,
 ): Promise<TemplateFillResult> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: SYSTEM_PROMPT,
-  })
+  const system = SYSTEM_PROMPT
 
   const hospitalInfo = `[병원명] ${hospital.name}
 [병상 수] ${hospital.bed_count != null ? `${hospital.bed_count}병상` : '(정보 없음)'}
@@ -57,8 +53,7 @@ ${hospitalInfo}
 
 위 [마스터 템플릿]의 {{변수}} 자리를 [병원 정보]로 치환한 완성된 본문을 작성해 주세요.`
 
-  const result = await model.generateContent(prompt)
-  const content = result.response.text().trim()
+  const content = await claudeText(system,prompt)
   const needsReviewCount = (content.match(new RegExp(escapeRegExp(NEEDS_REVIEW_MARKER), 'g')) ?? []).length
 
   return { content, needsReviewCount }

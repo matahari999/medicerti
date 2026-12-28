@@ -21,7 +21,7 @@ export default function AdminToolsPage() {
         <ul className="text-sm text-muted-foreground list-disc list-inside space-y-0.5">
           <li>중복 실행 안전 (upsert — 기존 데이터 덮어쓰기)</li>
           <li>소요 시간: 약 30~90초 (청크 수 × API 응답시간)</li>
-          <li>전제 조건: <code className="font-mono text-xs">GEMINI_API_KEY</code>, <code className="font-mono text-xs">SUPABASE_SERVICE_ROLE_KEY</code> 설정, pgvector 마이그레이션 적용</li>
+          <li>전제 조건: <code className="font-mono text-xs">GEMINI_EMBEDDING_API_KEY</code>, <code className="font-mono text-xs">SUPABASE_SERVICE_ROLE_KEY</code> 설정, pgvector 마이그레이션 적용</li>
         </ul>
         <IngestButton />
       </div>

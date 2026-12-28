@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 import { ANALYSIS_TOKEN_LIMIT } from '@/lib/constants'
 import type { AccreditationCriterion } from '@/types/database.types'
 
@@ -50,11 +50,7 @@ export async function runGapAnalysis(
   input: AnalysisInput,
   onProgress?: (progress: number) => void
 ): Promise<CriterionAnalysisResult[]> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: ANALYSIS_SYSTEM_PROMPT,
-  })
+  const system = ANALYSIS_SYSTEM_PROMPT
 
   const truncatedText = truncateToTokenBudget(input.documentsText, ANALYSIS_TOKEN_LIMIT)
   const criteriaJson  = JSON.stringify(
@@ -70,13 +66,11 @@ export async function runGapAnalysis(
 
   onProgress?.(10)
 
-  const result = await model.generateContent(
+  const rawText = await claudeText(system,
     `[병원 문서 내용]\n${truncatedText}\n\n[평가할 인증 기준]\n${criteriaJson}\n\n위 문서를 분석하여 각 기준의 적합도를 JSON 배열로만 반환해 주세요.`
   )
 
   onProgress?.(80)
-
-  const rawText = result.response.text()
   const results = parseAnalysisResponse(rawText, input.criteria)
 
   onProgress?.(100)

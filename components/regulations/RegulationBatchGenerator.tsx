@@ -90,7 +90,7 @@ export function RegulationBatchGenerator({ hospitalId, hospitalName, hospitalTyp
             <span className="font-medium">규정집 생성 중...</span>
           </div>
           <p className="text-xs text-violet-600">
-            Gemini AI가 {(TYPE_COPY[hospitalType ?? ''] ?? TYPE_COPY.long_term_care).cycle}과 실제 규정집 원문을 분석하여 상세 규정집을 작성하고 있습니다.
+            Claude AI가 {(TYPE_COPY[hospitalType ?? ''] ?? TYPE_COPY.long_term_care).cycle}과 실제 규정집 원문을 분석하여 상세 규정집을 작성하고 있습니다.
             각 규정마다 제1조(목적)부터 관련 양식까지 완전한 문서 형태로 생성됩니다.
           </p>
           <div className="w-full bg-violet-200 rounded-full h-1.5">

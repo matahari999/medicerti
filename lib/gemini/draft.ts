@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 
 // ponytail: single prompt, no config, no DI
 
@@ -49,11 +49,7 @@ const SYSTEM_PROMPT = `당신은 한국 요양병원 의료기관인증 신청�
 export async function generateApplicationDraft(
   input: DraftInput,
 ): Promise<ApplicationDraft> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: SYSTEM_PROMPT,
-  })
+  const system = SYSTEM_PROMPT
 
   const prompt = `[병원 현황 데이터]\n${input.hospitalJson}
 
@@ -65,8 +61,7 @@ export async function generateApplicationDraft(
 
 위 데이터를 바탕으로 인증 신청 서류 초안을 JSON 형식으로 작성해 주세요.`
 
-  const result = await model.generateContent(prompt)
-  const raw = result.response.text()
+  const raw = await claudeText(system,prompt)
 
   try {
     const cleaned = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()

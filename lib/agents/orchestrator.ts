@@ -26,7 +26,7 @@ export async function runAgentPipeline(
   const ragStart = Date.now();
   let ragChunks: Array<{ content: string; chapterNumber: string | null; itemNumber: string | null; score: number }> = [];
   try {
-    ragChunks = await retrieveRelevantChunks(userRequest, hospitalType, apiKey, 5);
+    ragChunks = await retrieveRelevantChunks(userRequest, hospitalType, process.env.GEMINI_EMBEDDING_API_KEY, 5);
   } catch (e) {
     console.error('[Orchestrator] RAG 검색 실패:', e);
   }

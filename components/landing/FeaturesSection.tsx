@@ -30,7 +30,7 @@ const features = [
   {
     id: 'ai-docs',
     title: 'AI 규정 문서 자동 생성',
-    desc: '갭 분석에서 부적합/부분적합 판정된 항목에 대해 Gemini AI가 정책 초안을 즉시 작성합니다. 담당 부서, 주기, 기록 방법까지 포함된 실무 문서가 생성되며 관리 문서로 바로 가져올 수 있습니다.',
+    desc: '갭 분석에서 부적합/부분적합 판정된 항목에 대해 Claude AI가 정책 초안을 즉시 작성합니다. 담당 부서, 주기, 기록 방법까지 포함된 실무 문서가 생성되며 관리 문서로 바로 가져올 수 있습니다.',
     gradient: 'from-[#2563eb] to-[#3b82f6]',
     mockup: (
       <div className="p-4 bg-white rounded-xl border border-gray-100 shadow-sm space-y-3">

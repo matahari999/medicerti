@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 
 export interface DocPlanItem {
   docType: 'regulation' | 'criteria_book' | 'legal_form' | 'checklist' | 'education_record' | 'meeting_minutes' | 'corrective_action'
@@ -51,11 +51,7 @@ export async function analyzeCriteriaForDocs(
   criteriaTree: string,
   hospitalId: string
 ): Promise<DocPlan> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: SYSTEM_PROMPT,
-  })
+  const system = SYSTEM_PROMPT
 
   const prompt = `[인증 기준 전체 구조 (JSON)]
 ${criteriaTree.slice(0, 15000)}
@@ -64,8 +60,7 @@ ${criteriaTree.slice(0, 15000)}
 작성해야 할 문서/양식/서류 목록을 JSON 형식으로 작성해 주세요.
 각 기준별로 필요한 규정집, 법정양식, 점검표, 교육자료 등을 빠짐없이 도출하세요.`
 
-  const result = await model.generateContent(prompt)
-  const raw = result.response.text()
+  const raw = await claudeText(system,prompt)
   return parseDocPlan(raw, hospitalId)
 }
 
@@ -74,11 +69,7 @@ export async function analyzeRegulationForDocs(
   regulationTitle: string,
   hospitalId: string
 ): Promise<DocPlan> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: SYSTEM_PROMPT,
-  })
+  const system = SYSTEM_PROMPT
 
   const prompt = `[규정집 제목]
 ${regulationTitle}
@@ -89,8 +80,7 @@ ${regulationText.slice(0, 20000)}
 위 규정집을 분석하여, 이 규정을 실제 의료 현장에서 실행하기 위해
 추가로 필요한 문서/양식/점검표/교육자료 등을 JSON 형식으로 작성해 주세요.`
 
-  const result = await model.generateContent(prompt)
-  const raw = result.response.text()
+  const raw = await claudeText(system,prompt)
   return parseDocPlan(raw, hospitalId)
 }
 

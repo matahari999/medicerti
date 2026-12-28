@@ -1,7 +1,7 @@
 // ============================
 // AI Model
 // ============================
-export const GEMINI_MODEL = 'gemini-2.5-flash' as const
+export const CLAUDE_MODEL = 'claude-sonnet-4-6' as const
 
 // ============================
 // 인증 도메인 정의

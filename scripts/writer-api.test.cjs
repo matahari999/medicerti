@@ -33,7 +33,10 @@ const db = {
 }
 const constants = {}
 new Function('exports', compile(fs.readFileSync('lib/constants.ts', 'utf8')))(constants)
+const claude = {}
+new Function('exports', 'require', compile(fs.readFileSync('lib/claude.ts', 'utf8')))(claude, () => constants)
 const modules = {
+  '@/lib/claude': claude,
   '@/lib/supabase/server': { createClient: async () => db },
   '@/lib/constants': constants,
   '@/lib/standardCatalog': { getCatalog: () => ({ chapters: [] }) },
@@ -56,18 +59,24 @@ const call = (numbers = []) =>
   assert.equal((await call(['12.1'])).status, 400)
   const live = process.argv.includes('--live')
   if (!live) {
-    process.env.GEMINI_API_KEY = 'test'
-    global.fetch = async () => Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] })
+    process.env.ANTHROPIC_API_KEY = 'test'
+    global.fetch = async () => Response.json({ stop_reason: 'max_tokens' })
     assert.equal((await call()).status, 502)
-    global.fetch = async () =>
-      Response.json({
-        candidates: [
+    global.fetch = async (url, init) => {
+      assert.equal(url, 'https://api.anthropic.com/v1/messages')
+      assert.equal(init.headers['x-api-key'], 'test')
+      assert.equal(JSON.parse(init.body).tool_choice.name, 'submit_documents')
+      return Response.json({
+        stop_reason: 'tool_use',
+        content: [
           {
-            finishReason: 'STOP',
-            content: { parts: [{ text: JSON.stringify([{ title: '회의록', body: '[확인 필요]' }]) }] },
+            type: 'tool_use',
+            name: 'submit_documents',
+            input: { docs: [{ title: '회의록', body: '[확인 필요]' }] },
           },
         ],
       })
+    }
   } else {
     const send = global.fetch
     global.fetch = async (...args) => {

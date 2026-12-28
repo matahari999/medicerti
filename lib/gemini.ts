@@ -1,11 +1,5 @@
-// =============================================
-// 메디인증 문서센터 - Gemini API 클라이언트
-// =============================================
-
-import { GenerationResult } from './types';
-
-const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-
+import { claudeText } from './claude'
+import { GenerationResult } from './types'
 function safeParseJSON(text: string): GenerationResult {
   // 1. 순수 파싱 시도
   try {
@@ -52,103 +46,9 @@ function safeParseJSON(text: string): GenerationResult {
   throw new Error(`JSON 파싱 실패\n원본 응답 앞부분: ${text.slice(0, 300)}`);
 }
 
-export async function callGeminiRaw(
-  systemPrompt: string,
-  userPrompt: string,
-  apiKey: string
-): Promise<string> {
-  const body = {
-    system_instruction: {
-      parts: [{ text: systemPrompt }],
-    },
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: userPrompt }],
-      },
-    ],
-    generationConfig: {
-      temperature: 0.4,
-      topK: 40,
-      topP: 0.95,
-      maxOutputTokens: 65536,
-      responseMimeType: 'application/json',
-    },
-  };
-
-  const response = await fetch(GEMINI_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini API 오류: ${response.status} - ${errorText}`);
-  }
-
-  const data = await response.json();
-
-  const finishReason = data?.candidates?.[0]?.finishReason;
-  if (finishReason === 'MAX_TOKENS') throw new Error('응답이 너무 길어 잘렸습니다. 더 간단한 요청으로 재시도해주세요.');
-  if (finishReason === 'SAFETY') throw new Error('안전 정책으로 응답이 차단되었습니다.');
-
-  const blockReason = data?.promptFeedback?.blockReason;
-  if (blockReason) throw new Error(`프롬프트가 차단되었습니다: ${blockReason}`);
-
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!text) {
-    throw new Error('Gemini API에서 빈 응답을 받았습니다.');
-  }
-
-  return text;
+export async function callGeminiRaw(system:string,prompt:string,_legacyKey:string){
+  return claudeText(system,prompt)
 }
-
-export async function callGemini(
-  systemPrompt: string,
-  userPrompt: string,
-  apiKey: string
-): Promise<GenerationResult> {
-  const body = {
-    system_instruction: {
-      parts: [{ text: systemPrompt }],
-    },
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: userPrompt }],
-      },
-    ],
-    generationConfig: {
-      temperature: 0.4,
-      topK: 40,
-      topP: 0.95,
-      maxOutputTokens: 65536,
-      responseMimeType: 'application/json',
-    },
-  };
-
-  const response = await fetch(GEMINI_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Gemini API 오류: ${response.status} - ${errorText}`);
-  }
-
-  const data = await response.json();
-
-  // finishReason 확인
-  const finishReason = data?.candidates?.[0]?.finishReason;
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!text) {
-    throw new Error('Gemini API에서 빈 응답을 받았습니다.');
-  }
-
-  return safeParseJSON(text);
+export async function callGemini(system:string,prompt:string,_legacyKey:string):Promise<GenerationResult>{
+  return safeParseJSON(await claudeText(system,prompt))
 }

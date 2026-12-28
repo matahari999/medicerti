@@ -43,6 +43,8 @@ const { unzipSync } = require('fflate')
       const path = new URL(r.request().url()).pathname
       if (['/minutes.hwpx', '/draft.hwpx'].includes(path))
         return r.fulfill({ body: fs.readFileSync('public' + path) })
+      if (path === '/api/writer' && process.argv[3])
+        return r.fulfill({ json: { docs: JSON.parse(fs.readFileSync(process.argv[3], 'utf8')) } })
       if (path === '/') return r.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
       return r.abort()
     })
@@ -55,6 +57,23 @@ const { unzipSync } = require('fflate')
       const data = fs.readFileSync(await (await waiting).path())
       if (process.argv[2]) fs.writeFileSync(process.argv[2] + '/' + name, data)
       return unzipSync(data)
+    }
+    if (process.argv[3]) {
+      await p.getByLabel('규정·점검표 양식', { exact: true }).setInputFiles(process.argv[4])
+      await p.getByText(/양식을 적용했습니다/).waitFor()
+      await p.locator('textarea').first().fill('감염관리 규정집과 운영위원회 회의록 만들어줘')
+      await p.locator('input[type=checkbox]').last().check()
+      await click('AI 초안 작성')
+      const both = await save('전체 ZIP 저장', 'claude.zip')
+      assert.equal(Object.keys(both).length, 2)
+      for (const [name, file] of Object.entries(both)) {
+        const xml = new TextDecoder().decode(unzipSync(file)['Contents/section0.xml'])
+        assert(!xml.includes('{{본문}}'))
+        if (name.includes('회의록')) assert(xml.includes('참석자 서명') && xml.includes('8.1 (기준서'))
+        else assert(xml.includes('규 정 번 호') && xml.includes('7.1 (기준서'))
+      }
+      console.log('PASS: recorded Claude documents, separate templates')
+      return
     }
     await click('운영위원회 회의록')
     await click('AI 없이 초안 만들기')

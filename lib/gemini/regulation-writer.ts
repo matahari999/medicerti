@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 
 export interface RegulationSection {
   heading: string
@@ -94,11 +94,7 @@ export async function generateFullRegulation(params: {
   hospitalType: string
   reference?: RegulationReferenceInput
 }): Promise<FullRegulation> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: buildSystemPrompt(params.hospitalType),
-  })
+  const system = buildSystemPrompt(params.hospitalType)
 
   const profile = TYPE_PROFILES[params.hospitalType]
   const typeLabel = profile?.label ?? params.hospitalType
@@ -141,8 +137,7 @@ ${cycleLabel}에 맞추어, 실무자가 바로 사용할 수 있을 정도로 �
   let lastError: unknown
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const result = await model.generateContent(prompt)
-      raw = result.response.text()
+      raw = await claudeText(system,prompt)
       break
     } catch (e) {
       lastError = e

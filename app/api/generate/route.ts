@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { retrieveRelevantChunks, formatRagContext } from '@/lib/rag';
-import { GEMINI_MODEL } from '@/lib/constants';
+import { claudeKey, claudeText } from '@/lib/claude';
 import { findReferenceRegulations, findReferenceRegulationsForChapter, buildReferenceContext, findCurrentStandardItem, findCurrentChapter, getLinkedForms, REGULATION_FORMAT_GUIDE } from '@/lib/regulationTemplate';
 import { generateCustomFormHtml, generateRegulationHtml } from '@/lib/formGenerator';
 import { findReferences, formatReferenceBlock } from '@/lib/referenceSearch';
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: '필수 필드가 누락되었습니다.' }, { status: 400 });
     }
 
-    const apiKey = process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY;
+    const apiKey = claudeKey();
 
     if (!apiKey || apiKey.includes('your-') || apiKey.includes('placeholder')) {
       return NextResponse.json({ error: 'AI 서비스 설정이 필요합니다. 관리자에게 문의하세요.' }, { status: 503 });
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     // 2. RAG: 관련 인증기준 청크 검색 (실패해도 생성 계속)
     const ragQuery = `${documentTitle} ${documentType} ${hospitalType}`;
     const ragChunks = await Promise.race([
-      retrieveRelevantChunks(ragQuery, hospitalType, process.env.GEMINI_API_KEY, 5),
+      retrieveRelevantChunks(ragQuery, hospitalType, process.env.GEMINI_EMBEDDING_API_KEY, 5),
       new Promise<[]>((r) => setTimeout(() => r([]), 5000)),
     ]) as Awaited<ReturnType<typeof retrieveRelevantChunks>>;
     const ragContext = formatRagContext(ragChunks);
@@ -161,93 +161,7 @@ ${FORM_FORMAT_GUIDE}${uploadedRefBlock}${referenceContext}`
 문서 제목: ${documentTitle}
 추가 요구사항: ${additionalContext || '없음'}`;
 
-    // 5. API 키 유형 식별 및 호출 (신형 'AQ.' 및 구형 'AIza' 접두사 대응)
-    const isGemini = apiKey.startsWith('AIza') || apiKey.startsWith('AQ.') || apiKey === process.env.GEMINI_API_KEY;
-    let resultText = '';
-
-    if (isGemini) {
-      // Google Gemini API 호출 (gemini-1.5-pro는 서비스 종료 — 최신 모델 상수 사용)
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-      const callGemini = () => fetch(geminiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: userPrompt
-                }
-              ]
-            }
-          ],
-          systemInstruction: {
-            parts: [
-              {
-                text: systemPrompt
-              }
-            ]
-          },
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: isFullChapterRequest ? 16000 : isRegulationLike ? 8000 : isFormLike ? 5000 : 2500
-          }
-        }),
-        signal: AbortSignal.timeout(isFullChapterRequest ? 100000 : 45000), // 장 전체 요청은 컨텍스트·출력이 커서 타임아웃을 넉넉히 잡는다
-      });
-
-      // 429(분당 요청 한도)·503(과부하)은 짧게 재시도한다. 무료 등급은 RPM이 낮아
-      // 여러 문서를 연달아 생성하면 429가 잦은데, 몇 초 뒤엔 대개 회복된다.
-      let response = await callGemini();
-      for (let attempt = 0; attempt < 2 && (response.status === 429 || response.status === 503); attempt++) {
-        await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
-        response = await callGemini();
-      }
-
-      if (!response.ok) {
-        const isQuotaError = response.status === 429;
-        throw new Error(isQuotaError ? 'QUOTA_EXCEEDED' : `API_ERROR_${response.status}`);
-      }
-
-      const json = await response.json();
-      if (json.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('TRUNCATED');
-      resultText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    } else {
-      // Anthropic Claude API 호출
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'claude-sonnet-5',
-          max_tokens: isFullChapterRequest ? 16000 : isRegulationLike ? 8000 : 2500,
-          messages: [
-            {
-              role: 'user',
-              content: userPrompt,
-            },
-          ],
-          system: systemPrompt,
-        }),
-        signal: AbortSignal.timeout(isFullChapterRequest ? 100000 : 45000), // 장 전체 요청은 컨텍스트·출력이 커서 타임아웃을 넉넉히 잡는다
-      });
-
-      if (!response.ok) {
-        const isQuotaError = response.status === 429;
-        throw new Error(isQuotaError ? 'QUOTA_EXCEEDED' : `API_ERROR_${response.status}`);
-      }
-
-      const json = await response.json();
-      if (json.stop_reason === 'max_tokens') throw new Error('TRUNCATED');
-      resultText = json.content?.[0]?.text || '';
-    }
-
+    let resultText = await claudeText(systemPrompt,userPrompt,isFullChapterRequest?16000:isRegulationLike?8000:5000)
     if (!resultText.trim()) {
       throw new Error('API 응답 텍스트가 비어 있습니다.');
     }

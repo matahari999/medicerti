@@ -90,7 +90,7 @@ async function insertChunks(
   chunks: ParsedChunk[],
   meta: { sourceKind: string; sourceId: string; sourceTitle: string; hospitalType: string | null }
 ): Promise<number> {
-  const apiKey = process.env.GEMINI_API_KEY
+  const apiKey = process.env.GEMINI_EMBEDDING_API_KEY
   let embedded = 0
 
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) {

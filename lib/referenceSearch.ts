@@ -153,7 +153,7 @@ export async function findReferences(params: {
   }
 
   // 2) 의미검색
-  const apiKey = process.env.GEMINI_API_KEY
+  const apiKey = process.env.GEMINI_EMBEDDING_API_KEY
   if (apiKey) {
     try {
       const query = [params.chapterTitle ?? '', params.itemTitle, params.summary ?? ''].filter(Boolean).join(' ')

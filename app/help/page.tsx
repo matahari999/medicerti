@@ -12,7 +12,7 @@ const faqs = [
   },
   {
     q: 'API 키는 어떻게 설정하나요?',
-    a: 'Vercel 프로젝트의 Settings → Environment Variables에서 GEMINI_API_KEY를 설정합니다. Google 메디인 Studio(aistudio.google.com)에서 무료로 API 키를 발급받을 수 있습니다.',
+    a: 'Vercel 프로젝트의 Settings → Environment Variables에 Anthropic Console에서 발급한 ANTHROPIC_API_KEY를 설정한 뒤 재배포하세요.',
   },
   {
     q: '공식 인증기준집을 직접 입력할 수 있나요?',

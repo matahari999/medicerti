@@ -42,8 +42,8 @@ export async function POST() {
   const isAdmin = await isPlatformAdmin();
   if (!isAdmin) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: 'GEMINI_API_KEY not configured' }, { status: 500 });
+  const apiKey = process.env.GEMINI_EMBEDDING_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: 'GEMINI_EMBEDDING_API_KEY not configured' }, { status: 500 });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

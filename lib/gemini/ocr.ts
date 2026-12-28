@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 import { OCR_MAX_RETRIES } from '@/lib/constants'
 
 interface PageExtractionResult {
@@ -39,28 +39,16 @@ export async function extractDocumentText(
   pdfBase64: string,
   _documentId: string
 ): Promise<ExtractionResult> {
-  const genAI  = getGeminiClient()
-  const model  = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: OCR_SYSTEM_PROMPT,
-  })
+  const system = OCR_SYSTEM_PROMPT
 
   let pages: PageExtractionResult[] = []
   let attempt = 0
 
   while (attempt < OCR_MAX_RETRIES) {
     try {
-      const result = await model.generateContent([
-        {
-          inlineData: {
-            data:     pdfBase64,
-            mimeType: 'application/pdf',
-          },
-        },
-        '이 문서의 모든 텍스트를 페이지별로 추출하여 JSON 배열 형식으로만 반환해 주세요.',
+      const rawText = await claudeText(system,[
+        {type:'document',source:{type:'base64',data:pdfBase64,media_type:'application/pdf'}}, {type:'text',text:'이 문서의 모든 텍스트를 페이지별로 추출하여 JSON 배열 형식으로만 반환해 주세요.'},
       ])
-
-      const rawText = result.response.text()
       pages = parseOCRResponse(rawText)
       break
     } catch (error) {

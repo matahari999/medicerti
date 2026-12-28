@@ -1,7 +1,7 @@
 'use client'
 
 // 장/기준을 골라 규정집을 생성한다("7장 감염관리" → 7.1~7.7 중 원하는 기준만).
-// 서버는 한 번에 기준 1개만 생성하므로(Gemini 호출 시간) 선택한 기준을 순차 호출한다.
+// 서버는 한 번에 기준 1개만 생성하므로(Claude 호출 시간) 선택한 기준을 순차 호출한다.
 import { useState, useEffect, useCallback } from 'react'
 import { Sparkles, Loader2, CheckCircle, XCircle, ExternalLink, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'

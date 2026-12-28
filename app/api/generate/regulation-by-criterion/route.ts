@@ -2,7 +2,7 @@
 // 기존 regulations-batch가 카탈로그 앞에서부터 5개씩 뽑던 것과 달리,
 // 구독자가 필요한 장/기준만 골라 만들 수 있고 업로드된 규정집·사례집 원문을 근거로 삼는다.
 //
-// 한 번에 기준 1개만 생성한다 — Gemini 호출이 길어 서버리스 실행시간 안에 여러 개를 처리할 수 없다.
+// 한 번에 기준 1개만 생성한다 — Claude 호출이 길어 서버리스 실행시간 안에 여러 개를 처리할 수 없다.
 // 장 전체 생성은 클라이언트가 기준 목록을 돌며 순차 호출한다.
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'

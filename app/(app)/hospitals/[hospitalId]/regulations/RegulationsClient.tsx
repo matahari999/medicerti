@@ -217,7 +217,7 @@ export function RegulationsClient({
             <div className="flex items-center gap-3">
               <Loader2 className="w-5 h-5 text-brand-600 animate-spin shrink-0" />
               <div>
-                <p className="text-sm font-medium">Gemini가 정책 초안을 작성하고 있습니다</p>
+                <p className="text-sm font-medium">Claude가 정책 초안을 작성하고 있습니다</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   부적합·부분적합 항목{genCount != null ? ` ${genCount}개` : ''}에 대한 규정을 순차 생성 중 —
                   항목이 많으면 수 분이 소요될 수 있습니다

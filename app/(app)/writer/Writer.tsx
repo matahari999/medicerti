@@ -74,6 +74,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const kind = h.psy ? 'psychiatric' : 'nursing'
   const cycle = h.psy ? '정신의료기관 6주기' : '요양병원 4주기 Ver. 4.1'
   const storage = 'writer-v1:' + userId + ':' + h.id
+  const [minutesTemplate, setMinutesTemplate] = useState('')
   const [template, setTemplate] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [prompt, ask] = useState('')
@@ -90,13 +91,23 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const [consent, allow] = useState(false)
   const selected = docs[index]
   const refs = pages[kind].filter((row) => sources.includes(row.no))
-  const citation = refs
-    .map((x) => x.no + ' (기준서 PDF ' + x.standard + '쪽, 지침서 PDF ' + x.guide + '쪽)')
-    .join(', ')
+  const cite = (title: string) =>
+    refs
+      .filter((x) => {
+        if (refs.some((r) => r.no === '8.1') && refs.some((r) => r.no.startsWith('7.'))) {
+          if (/운영위원회/.test(title)) return x.no === '8.1'
+          if (/감염/.test(title)) return x.no.startsWith('7.')
+        }
+        return true
+      })
+      .map((x) => x.no + ' (기준서 PDF ' + x.standard + '쪽, 지침서 PDF ' + x.guide + '쪽)')
+      .join(', ')
+  const citation = cite(selected?.title || '')
   const fieldMap = { ...fields, 병원명: h.name, 기준: cycle, 근거: citation || '[확인 필요]' }
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storage) || '{}')
+      setMinutesTemplate(saved.minutesTemplate || '')
       setTemplate(saved.template || '')
       setFields(saved.fields || {})
     } catch {
@@ -161,16 +172,21 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
     })
   }
   async function exportDocs(items: Doc[]) {
-    const custom = template ? Uint8Array.from(atob(template.split(',')[1]), (c) => c.charCodeAt(0)) : null
     const files: Record<string, Uint8Array> = {}
     for (const [i, x] of items.entries()) {
       const name = i + 1 + '_' + fileName(x.title) + '.hwpx'
-      const bytes =
-        custom ??
-        new Uint8Array(
-          await (await fetch(/회의\s*록/.test(x.title) ? '/minutes.hwpx' : '/draft.hwpx')).arrayBuffer(),
-        )
-      files[name] = renderHwpx(bytes, { ...fieldMap, 제목: x.title, 본문: x.body })
+      const chosen = /회의\s*록/.test(x.title) ? minutesTemplate : template
+      const bytes = chosen
+        ? Uint8Array.from(atob(chosen.split(',')[1]), (c) => c.charCodeAt(0))
+        : new Uint8Array(
+            await (await fetch(/회의\s*록/.test(x.title) ? '/minutes.hwpx' : '/draft.hwpx')).arrayBuffer(),
+          )
+      files[name] = renderHwpx(bytes, {
+        ...fieldMap,
+        근거: cite(x.title) || '[확인 필요]',
+        제목: x.title,
+        본문: x.body,
+      })
     }
     if (items.length === 1) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
     else download(fileName(h.name) + '_문서.zip', zipSync(files))
@@ -286,7 +302,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
             <label className="block text-xs leading-relaxed">
               <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 환자·직원
               식별정보를 제거했습니다. 요청문, 메모, 병원 종별·병상·부서, 선택 기준과 수정 시 현재 초안을
-              Gemini에 전송합니다.
+              Claude에 전송합니다.
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -330,7 +346,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           </section>
           <details className="space-y-3 rounded-2xl border bg-white p-5">
             <summary className="cursor-pointer font-bold">
-              기관 양식 · {template ? '등록 양식' : '기본 양식 자동 선택'}
+              기관 양식 · {template || minutesTemplate ? '등록 양식' : '기본 양식 자동 선택'}
             </summary>
             <a className="text-sm text-teal-800 underline" href="/draft.hwpx" download>
               기본 규정 양식 받기
@@ -344,32 +360,38 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               넣고 표에는 {'{{병원명}}'}, {'{{기준}}'}, {'{{근거}}'} 또는 아래 항목명을 같은 방식으로
               넣으세요. 다른 내용은 그대로 남으므로 빈 양식만 사용하세요.
             </p>
-            <input
-              aria-label="병원 양식"
-              className={input}
-              type="file"
-              accept=".hwpx"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f)
-                  void run(async () => {
-                    if (f.size > 3000000) throw Error('양식은 3MB 이하로 준비하세요.')
-                    renderHwpx(new Uint8Array(await f.arrayBuffer()), {
-                      ...fieldMap,
-                      제목: '검사',
-                      본문: '검사',
-                    })
-                    const url = await new Promise<string>((resolve, reject) => {
-                      const r = new FileReader()
-                      r.onload = () => resolve(String(r.result))
-                      r.onerror = () => reject(Error('읽기 실패'))
-                      r.readAsDataURL(f)
-                    })
-                    setTemplate(url)
-                    tell('양식을 적용했습니다. 다음 방문에도 사용하려면 저장하세요.')
-                  })
-              }}
-            />
+            {['규정·점검표', '회의록'].map((label, i) => (
+              <label key={label} className="block text-sm">
+                {label} 양식 {(i ? minutesTemplate : template) ? '· 등록됨' : ''}
+                <input
+                  aria-label={label + ' 양식'}
+                  className={input}
+                  type="file"
+                  accept=".hwpx"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f)
+                      void run(async () => {
+                        if (f.size > 3000000) throw Error('양식은 3MB 이하로 준비하세요.')
+                        renderHwpx(new Uint8Array(await f.arrayBuffer()), {
+                          ...fieldMap,
+                          제목: '검사',
+                          본문: '검사',
+                        })
+                        const url = await new Promise<string>((resolve, reject) => {
+                          const r = new FileReader()
+                          r.onload = () => resolve(String(r.result))
+                          r.onerror = () => reject(Error('읽기 실패'))
+                          r.readAsDataURL(f)
+                        })
+                        if (i) setMinutesTemplate(url)
+                        else setTemplate(url)
+                        tell('양식을 적용했습니다. 다음 방문에도 사용하려면 저장하세요.')
+                      })
+                  }}
+                />
+              </label>
+            ))}
             <div className="grid grid-cols-2 gap-2">
               {labels.map((x) => (
                 <label key={x} className="text-xs">
@@ -387,7 +409,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               className={btn}
               onClick={() =>
                 run(async () => {
-                  localStorage.setItem(storage, JSON.stringify({ template, fields }))
+                  localStorage.setItem(storage, JSON.stringify({ template, minutesTemplate, fields }))
                   tell('이 기기에 병원별로 저장했습니다.')
                 })
               }
@@ -399,6 +421,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               onClick={() => {
                 setFields({})
                 setTemplate('')
+                setMinutesTemplate('')
                 localStorage.removeItem(storage)
               }}
             >

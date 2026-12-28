@@ -1,4 +1,4 @@
-import { getGeminiClient, GEMINI_MODEL } from './client'
+import { claudeText } from '../claude'
 
 export interface RegulationInput {
   criterionCode:    string
@@ -32,11 +32,7 @@ const SYSTEM_PROMPT = `당신은 한국 의료기관인증 전문 컨설턴트�
 {"title": "<문서 제목>", "content": "<전체 정책 내용 (줄바꿈은 \\n 사용)>"}`
 
 export async function generatePolicyDraft(input: RegulationInput): Promise<RegulationOutput> {
-  const genAI = getGeminiClient()
-  const model = genAI.getGenerativeModel({
-    model: GEMINI_MODEL,
-    systemInstruction: SYSTEM_PROMPT,
-  })
+  const system = SYSTEM_PROMPT
 
   const prompt = `[병원명] ${input.hospitalName}
 [인증 기준 코드] ${input.criterionCode}
@@ -50,8 +46,7 @@ ${input.ragContext ? `\n[RAG 참조 — 연관 인증기준]\n${input.ragContext
 
 위 정보를 바탕으로 이 병원이 인증 기준을 충족하기 위한 정책/절차 문서 초안을 JSON으로 작성해 주세요.`
 
-  const result = await model.generateContent(prompt)
-  const raw = result.response.text()
+  const raw = await claudeText(system,prompt)
 
   try {
     const cleaned = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim()
