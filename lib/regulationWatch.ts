@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { law, notices } from './writerEvidence'
-import { compareSources, type Rule, type Watch, type Change } from './regulationChange'
+import { affected, compareSources, type Rule, type Watch, type Change } from './regulationChange'
 
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const infection = ['감염', '손위생', '소독', '멸균', '세탁물']
@@ -110,6 +110,25 @@ export async function notify(db: ReturnType<typeof service>, changes: Change[]) 
     .in('role', ['admin', 'manager'])
     .not('user_id', 'is', null)
   if (error) throw error
+  const impacts = new Map<string, string>()
+  for (const hospitalId of new Set(data.map((row) => row.hospital_id))) {
+    const { data: docs, error: failure } = await db
+      .from('managed_documents')
+      .select('id,title,content,status,version_number,updated_at')
+      .eq('hospital_id', hospitalId)
+      .eq('doc_type', 'regulation')
+      .neq('status', 'archived')
+    for (const change of changes) {
+      const matches = affected(change.after, docs ?? [])
+      const count = new Set(matches.map((m) => m.policy.id)).size
+      impacts.set(
+        hospitalId + change.id,
+        failure
+          ? '규정 대조 실패 · 직접 확인 필요'
+          : '관련 규정 ' + count + '건 · 후보 문구 ' + matches.length + '개',
+      )
+    }
+  }
   const records = changes.flatMap((change) =>
     data.flatMap((member) => {
       const hospital = Array.isArray(member.hospitals) ? member.hospitals[0] : member.hospitals
@@ -130,7 +149,7 @@ export async function notify(db: ReturnType<typeof service>, changes: Change[]) 
           type: 'system',
           severity: 'warning',
           title: '법령·인증 기준 변경 검토',
-          message: change.after.label,
+          message: impacts.get(member.hospital_id + change.id) + ' · ' + change.after.label,
           link: '/writer?hospital=' + member.hospital_id + '&change=' + change.id + '#watch',
         },
       ]

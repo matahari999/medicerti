@@ -75,7 +75,9 @@ export default function Changes({
           '원본 수정일 ' + match.policy.updated_at.slice(0, 10),
           '근거  ' + source.label,
           source.url,
-          event ? '변경 감지일 ' + event.at.slice(0, 10) : '현행 자료 대조 · 자동 감지된 변경이 아님',
+          event
+            ? '변경 감지일 ' + new Date(event.at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
+            : '현행 자료 대조 · 자동 감지된 변경이 아님',
           '1. 개정 사유',
           event?.before ? '변경 전 근거 발췌  ' + before : '',
           '검토 근거 발췌  ' + after,
@@ -92,7 +94,7 @@ export default function Changes({
           .join('\n')
       : ''
   return (
-    <details id="watch" open={!!event} className="rounded-xl border bg-white p-5 text-sm">
+    <details id="watch" open={!!event || !!error} className="rounded-xl border bg-white p-5 text-sm">
       <summary className="cursor-pointer font-bold text-teal-900">
         법령·인증 변경 및 규정 개정 {data ? ' · 변경 이력 ' + data.events.length + '건' : ''}
       </summary>
@@ -128,7 +130,7 @@ export default function Changes({
               <optgroup label="변경 이력">
                 {data.events.map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.at.slice(0, 10)} · {e.after.label}
+                    {new Date(e.at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })} · {e.after.label}
                   </option>
                 ))}
               </optgroup>
