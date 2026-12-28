@@ -24,12 +24,12 @@ export default async function AdminUsersPage() {
         <h2 className="font-semibold">가입 승인 대기 ({requests.length}명)</h2>
         <p className="text-sm">신청 이메일로 본인과 신청 사실을 직접 확인하세요. 승인 시 이메일 인증도 완료됩니다. 병원 접근 권한은 별도입니다.</p>
         {requests.map(r => (
-          <form key={r.id} action={decideSignup} className="flex flex-wrap gap-4 items-center border-t pt-3">
+          <form key={r.id} action={decideSignup.bind(null, 'approved')} className="flex flex-wrap gap-4 items-center border-t pt-3">
             <input type="hidden" name="id" value={r.id} />
             <span className="flex-1">{r.name} · {r.email}</span>
             <label><input required type="checkbox" name="verified" /> 이메일 소유 및 신청 확인</label>
-            <button name="decision" value="approved" className="rounded bg-teal-700 px-4 py-2 text-white">가입 승인</button>
-            <button formNoValidate name="decision" value="rejected" className="text-red-700">거절</button>
+            <button className="rounded bg-teal-700 px-4 py-2 text-white">가입 승인</button>
+            <button formNoValidate formAction={decideSignup.bind(null, 'rejected')} className="text-red-700">거절</button>
           </form>
         ))}
       </section>

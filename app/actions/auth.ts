@@ -77,10 +77,9 @@ export async function registerAction(
   return { success: true }
 }
 
-export async function decideSignup(form: FormData) {
+export async function decideSignup(decision: 'approved' | 'rejected', form: FormData) {
   const reviewer = await requireSignupOwner()
   const id = String(form.get('id'))
-  const decision = form.get('decision')
   if (!['approved','rejected'].includes(String(decision)) || !/^[0-9a-f-]{36}$/.test(id)) return
   const approve = decision === 'approved'
   if (approve && form.get('verified') !== 'on') return
