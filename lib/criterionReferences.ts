@@ -63,10 +63,12 @@ export async function criterionReferences(kind: PublicRegulationKind, chapter: s
     status: kind === 'nursing' ? 'not_found' : 'not_available', sections: [],
   }
   let guideline: ReturnType<typeof guidelineExtract> = null
+  const diagnostic = { envReady: false, sampleRows: 0, guideRows: 0, sampleError: '', guideError: '' }
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY
     if (!url || !key) throw Error()
+    diagnostic.envReady = true
     const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
     const guideTitle = kind === 'nursing' ? '4주기 요양병원 인증기준 (Ver. 4.1)' : '6주기 정신의료기관 평가기준'
     const guideQuery = db.from('reference_chunks').select(fields).eq('source_kind', 'guideline')
@@ -81,6 +83,10 @@ export async function criterionReferences(kind: PublicRegulationKind, chapter: s
         .order('page_from').order('id').limit(32).abortSignal(AbortSignal.timeout(6500))
       : Promise.resolve({ data: [], error: null })
     const [guideResult, sampleResult] = await Promise.all([guideQuery, sampleQuery])
+    diagnostic.sampleRows = sampleResult.data?.length ?? 0
+    diagnostic.guideRows = guideResult.data?.length ?? 0
+    diagnostic.sampleError = sampleResult.error?.code ?? ''
+    diagnostic.guideError = guideResult.error?.code ?? ''
     if (!guideResult.error) guideline = guidelineExtract((guideResult.data ?? []) as Chunk[], criterion, item?.itemTitle ?? '')
     if (sampleResult.error) sample.status = 'error'
     else if (kind === 'nursing') {
@@ -102,5 +108,5 @@ export async function criterionReferences(kind: PublicRegulationKind, chapter: s
   } catch {
     if (kind === 'nursing') sample.status = 'error'
   }
-  return { sample, guideline, suggestions }
+  return { sample, guideline, suggestions, diagnostic }
 }

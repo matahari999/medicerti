@@ -43,7 +43,8 @@ const chapters = {}
 const regulation = {}
 const actualReferences = {}
 const catalog = {}
-const live = process.argv.includes('--live')
+const sampleLive = process.argv.includes('--sample-live')
+const live = process.argv.includes('--live') || sampleLive
 let realLaw
 if (live) {
   const actual = {}
@@ -96,6 +97,33 @@ const call = (overrides = {}) =>
     }),
   })
 ;(async () => {
+  if (sampleLive) {
+    kind = 'nursing'
+    member = true
+    const row = pageIndex.nursing.find(x => x.no === '7.1')
+    const local = await actualReferences.criterionReferences(kind, '7', row, false)
+    console.log('SAMPLE_DATA_CHECK', JSON.stringify({ sample: local.sample.status, guideline: !!local.guideline, ...local.diagnostic }))
+    assert.equal(local.sample.status, 'matched')
+    assert(local.guideline)
+    const realFetch = global.fetch
+    global.fetch = async (url, init) => {
+      const response = await realFetch(url, init)
+      if (typeof url === 'string' && url.startsWith('https://generativelanguage.googleapis.com/')) {
+        const data = await response.clone().json().catch(() => ({}))
+        console.log('GEMINI_HTTP', response.status, 'finishReason=' + (data.candidates?.[0]?.finishReason || '-'), 'status=' + (data.error?.status || '-'))
+      }
+      return response
+    }
+    const res = await call({ request: chapters.publicCriterionRequest, chapter: '7', criterion: '7.1' })
+    console.log('SAMPLE_ROUTE_HTTP', res.status)
+    assert.equal(res.status, 200)
+    const out = await res.json()
+    assert.equal(out.docs[0].criterion, '7.1')
+    assert.equal(out.sampleStatus, 'matched')
+    assert(out.guidelineMatched)
+    console.log('PASS production sample 7.1, guideline and live Gemini')
+    return
+  }
   assert.equal((await call()).status, 403)
   member = true
   assert.equal((await call({ numbers: ['12.1'] })).status, 400)
