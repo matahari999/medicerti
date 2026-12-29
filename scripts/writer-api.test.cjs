@@ -31,79 +31,65 @@ const db = {
     }
   },
 }
-const constants = {}
-new Function('exports', compile(fs.readFileSync('lib/constants.ts', 'utf8')))(constants)
-const claude = {}
-new Function('exports', 'require', compile(fs.readFileSync('lib/claude.ts', 'utf8')))(claude, () => constants)
+const presets = {}
+new Function('exports', compile(fs.readFileSync('lib/publicGeminiPresets.ts', 'utf8')))(presets)
 const modules = {
-  '@/lib/writerEvidence': { evidence: async () => ({ checked: 'test', entries: [] }) },
-  '@/lib/claude': claude,
+  '@/lib/writerEvidence': { evidence: async () => ({ checked: 'test', entries: [{label:'PRIVATE_EVIDENCE',text:'PRIVATE_BODY'}] }) },
+  '@/lib/publicGeminiPresets': presets,
   '@/lib/supabase/server': { createClient: async () => db },
-  '@/lib/constants': constants,
-  '@/lib/standardCatalog': { getCatalog: () => ({ chapters: [] }) },
   '@/lib/sourcePages.json': require('../lib/sourcePages.json'),
 }
 new Function('exports', 'require', compile(source))(moduleExports, (name) => modules[name] || require(name))
-const call = (numbers = [], preview = false) =>
+const call = (overrides = {}) =>
   moduleExports.POST({
     json: async () => ({
       hospitalId: '00000000-0000-4000-8000-000000000001',
-      request: '운영위원회 회의록 빈 서식 한 개만 만들어줘. 300자 이하.',
+      request: '운영위원회 회의록 만들어줘',
       notes: '',
       previous: '',
-      numbers,
-      preview,
+      numbers: [],
+      ...overrides,
     }),
   })
 ;(async () => {
   assert.equal((await call()).status, 403)
   member = true
-  assert.equal((await call(['12.1'])).status, 400)
+  assert.equal((await call({ numbers: ['12.1'] })).status, 400)
   const live = process.argv.includes('--live')
   if (!live) {
-    assert.equal((await (await call([], true)).json()).checked, 'test')
-    process.env.ANTHROPIC_API_KEY = 'test'
-    global.fetch = async () => Response.json({ stop_reason: 'max_tokens' })
+    let calls = 0
+    global.fetch = async () => { calls++; throw Error('unexpected request') }
+    assert.equal((await call({ request: 'PRIVATE_REQUEST' })).status, 400)
+    assert.equal((await call({ notes: 'PRIVATE_NOTES' })).status, 400)
+    assert.equal((await call({ previous: 'PRIVATE_DRAFT' })).status, 400)
+    assert.equal((await (await call({ preview: true })).json()).checked, 'test')
+    assert.equal(calls, 0)
+    delete process.env.GEMINI_API_KEY
+    assert.equal((await call()).status, 503)
+    process.env.GEMINI_API_KEY = 'test'
+    global.fetch = async () => Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] })
     assert.equal((await call()).status, 502)
-    global.fetch = async () =>
-      Response.json({ error: { message: 'Your credit balance is too low' } }, { status: 400 })
-    assert.equal((await call()).status, 402)
+    global.fetch = async () => Response.json({}, { status: 429 })
+    assert.equal((await call()).status, 429)
+    global.fetch = async () => Response.json({}, { status: 403 })
+    assert.equal((await call()).status, 503)
     global.fetch = async (url, init) => {
-      assert.equal(url, 'https://api.anthropic.com/v1/messages')
-      assert.equal(init.headers['x-api-key'], 'test')
-      assert.equal(JSON.parse(JSON.parse(init.body).messages[0].content).basis.checked, 'test')
-      assert.equal(JSON.parse(init.body).tool_choice.name, 'submit_documents')
-      return Response.json({
-        stop_reason: 'tool_use',
-        content: [
-          {
-            type: 'tool_use',
-            name: 'submit_documents',
-            input: { docs: [{ title: '회의록', body: '[확인 필요]' }] },
-          },
-        ],
-      })
-    }
-  } else {
-    const send = global.fetch
-    global.fetch = async (...args) => {
-      try {
-        const r = await send(...args)
-        console.log('provider HTTP', r.status)
-        return r
-      } catch (e) {
-        console.log(e.cause?.code)
-        throw e
-      }
+      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent')
+      assert.equal(init.headers['x-goog-api-key'], 'test')
+      const payload = JSON.parse(init.body)
+      assert.deepEqual(JSON.parse(payload.contents[0].parts[0].text), { title: '운영위원회 회의록', references: [] })
+      assert(!init.body.includes('PRIVATE_'))
+      assert(!init.body.includes('00000000-0000-4000-8000-000000000001'))
+      assert(!init.body.includes('psychiatric'))
+      return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [
+        { thought: true, text: 'ignored' },
+        { text: JSON.stringify({ body: '[직접 입력]' }) },
+      ] } }] })
     }
   }
   const response = await call()
   assert.equal(response.status, 200)
   const { docs } = await response.json()
   assert.match(docs[0].title, /회의/)
-  console.log(
-    'PASS',
-    live ? 'live model, simulated membership' : 'simulated model and membership',
-    docs[0].body.length,
-  )
-})()
+  console.log('PASS', live ? 'live Gemini, simulated membership' : 'mock Gemini, data isolation and membership')
+})().catch((error) => { console.error(error); process.exitCode = 1 })

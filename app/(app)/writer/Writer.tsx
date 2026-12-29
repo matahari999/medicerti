@@ -7,6 +7,7 @@ import { readHwpx, renderHwpx } from '@/lib/hancom'
 import pages from '@/lib/sourcePages.json'
 import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
+import { publicGeminiPresets, publicGeminiTitle } from '@/lib/publicGeminiPresets'
 import Dictate from './Dictate'
 import Review from './Review'
 import Changes from './Changes'
@@ -92,12 +93,13 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const [sources, bind] = useState<string[]>([])
   const [busy, wait] = useState(false)
   const [message, tell] = useState('')
-  const [extra, change] = useState('')
   const [consent, allow] = useState(false)
   const [basis, showBasis] = useState<{
     checked: string
     entries: { label: string; url?: string; text: string; warning?: boolean }[]
   } | null>(null)
+  const publicReady =
+    !!publicGeminiTitle(prompt.trim()) && !notes.trim() && !old && !Object.values(meeting).some(Boolean)
   const selected = docs[index]
   const refs = pages[kind].filter((row) => sources.includes(row.no))
   const cite = (title: string) =>
@@ -167,23 +169,23 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
     )
     choose(0)
     bind(numbers)
-    change('')
   }
   function edit(doc: Doc) {
     setDocs(docs.map((x, i) => (i === index ? doc : x)))
   }
-  function generate(revise = false, preview = false) {
+  function generate(preview = false) {
     return run(async () => {
+      if (!preview && (!publicReady || !consent)) throw Error('무료 Gemini는 비기밀 빈 서식만 작성합니다.')
       const res = await fetch('/api/writer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           hospitalId: h.id,
           preview,
-          request: revise ? extra : prompt,
-          notes: preview ? '' : notes,
-          previous: revise ? selected.title + '\n' + selected.body : '',
-          numbers: revise ? sources : numbers,
+          request: preview ? prompt : publicGeminiTitle(prompt.trim()) + ' 만들어줘',
+          notes: '',
+          previous: '',
+          numbers,
         }),
       })
       const json = await res.json()
@@ -193,11 +195,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
         return
       }
       showBasis(json.basis ?? null)
-      if (revise) {
-        if (json.docs.length !== 1) throw Error('수정할 문서는 하나만 요청하세요.')
-        edit(json.docs[0])
-        change('')
-      } else open(json.docs, true)
+      open(json.docs, true)
     })
   }
   async function exportDocs(items: Doc[]) {
@@ -231,7 +229,6 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
             setDocs([{ title, body }])
             choose(0)
             bind([])
-            change('')
             tell('비교표와 개정안을 확인한 뒤 아래 결재자와 기한을 선택하세요.')
             const panel = document.getElementById('review') as HTMLDetailsElement | null
             if (panel) {
@@ -258,7 +255,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
             <Dictate onText={request} />
             <div className="flex flex-wrap gap-2">
               {[
-                '운영위원회 회의록',
+                ...publicGeminiPresets,
                 '감염관리 규정집과 점검표',
                 '화재 발생 시 야간 대피 지침서',
                 '손위생 감염관리 사례집',
@@ -273,7 +270,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
             <button
               type="button"
               disabled={busy || !prompt.trim() || h.role === 'viewer'}
-              onClick={() => generate(false, true)}
+              onClick={() => generate(true)}
               className={btn}
             >
               법령·인증기준·사례 조회
@@ -388,23 +385,22 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                 }}
               />
             </label>
+            <p className="text-xs text-slate-600">무료 Gemini는 운영위원회 회의록, 규정관리 점검표, 직원교육 참석 기록표의 빈 서식만 작성합니다. 실제 문서 작성·수정 및 기타 요청은 AI 없이 진행하세요.</p>
             <label className="block text-xs leading-relaxed">
-              <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 환자·직원
-              식별정보를 제거했습니다. 요청문, 메모, 병원 종별·병상·부서, 선택 기준, 법령·기준 발췌와 사례
-              키워드, 수정 시 현재 초안을 Claude에 전송합니다.
+              <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 무료 Gemini에 일반 빈 서식 종류와 공개 기준 색인만 전송하는 데 동의합니다. 병원 정보, 메모, 업로드 문서, 실제 초안은 전송하지 않습니다.
             </label>
             <div className="flex flex-wrap gap-2">
               <button
                 disabled={
                   !consent ||
-                  !prompt.trim() ||
-                  h.role === 'viewer' ||
-                  (Object.values(meeting).some(Boolean) && /회의\s*록/.test(prompt))
+                  !publicReady ||
+                  busy ||
+                  h.role === 'viewer'
                 }
                 className={primary}
                 onClick={() => generate()}
               >
-                AI 초안 작성
+                Gemini 빈 서식 작성
               </button>
               <button
                 disabled={!prompt.trim()}
@@ -631,21 +627,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                   })}
                 </details>
               )}
-              <div className="flex gap-2">
-                <input
-                  className={input}
-                  value={extra}
-                  placeholder="이 문서에 대한 수정 요청"
-                  onChange={(e) => change(e.target.value)}
-                />
-                <button
-                  className={btn + ' shrink-0'}
-                  disabled={!consent || !extra.trim() || h.role === 'viewer'}
-                  onClick={() => generate(true)}
-                >
-                  AI 수정
-                </button>
-              </div>
+              <p className="text-xs text-slate-600">무료 Gemini에는 기존 초안을 보내지 않습니다. 위 본문에서 직접 수정하세요.</p>
               <button
                 className={primary}
                 disabled={!selected.title.trim() || !selected.body.trim()}
