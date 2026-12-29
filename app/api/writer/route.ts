@@ -4,12 +4,13 @@ import { createClient } from '@/lib/supabase/server'
 import { publicGeminiTitle } from '@/lib/publicGeminiPresets'
 import pages from '@/lib/sourcePages.json'
 import { generatePublicRegulation } from '@/lib/publicRegulation'
-import { publicRegulationRequest } from '@/lib/publicRegulationChapters'
+import { publicRegulationRequest, publicCriterionRequest } from '@/lib/publicRegulationChapters'
 
 export const maxDuration = 120
 const input = z.object({
   preview: z.boolean().optional(),
   chapter: z.string().regex(/^(?:[1-9]|1[0-2])$/).optional(),
+  criterion: z.string().regex(/^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$/).optional(),
   hospitalId: z.string().uuid(),
   request: z.string().trim().min(2).max(500),
   notes: z.string().max(16000),
@@ -48,10 +49,18 @@ export async function POST(req: Request) {
   const kind = h?.type === 'long_term_care' ? 'nursing' : h?.type
   if (kind !== 'nursing' && kind !== 'psychiatric')
     return Response.json({ error: '병원 종별과 활성 상태를 확인하세요.' }, { status: 400 })
+  if (parsed.data.criterion && !parsed.data.chapter)
+    return Response.json({ error: '장과 기준을 함께 선택하세요.' }, { status: 400 })
   if (parsed.data.chapter) {
-    if (parsed.data.preview || request !== publicRegulationRequest || notes.trim() || previous.trim() || numbers.length)
+    const criterion = parsed.data.criterion
+    if (parsed.data.preview || request !== (criterion ? publicCriterionRequest : publicRegulationRequest) || notes.trim() || previous.trim() || numbers.length)
       return Response.json({ error: '장별 규정집은 공개 기준과 법령만 사용합니다. 사용자 자료는 전송할 수 없습니다.' }, { status: 400 })
-    return generatePublicRegulation(kind, parsed.data.chapter)
+    let includeRaw = false
+    if (criterion) {
+      const { data: profile } = await db.from('profiles').select('is_platform_admin').eq('id', user.id).maybeSingle()
+      includeRaw = (profile as { is_platform_admin?: boolean } | null)?.is_platform_admin === true
+    }
+    return generatePublicRegulation(kind, parsed.data.chapter, criterion, includeRaw)
   }
   const source = pages[kind as keyof typeof pages].filter((x) => numbers.includes(x.no))
   if (source.length !== numbers.length)

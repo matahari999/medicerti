@@ -2,6 +2,7 @@ import pages from '@/lib/sourcePages.json'
 
 export type PublicRegulationKind = keyof typeof pages
 export const publicRegulationRequest = '공개 규정집 장별 초안'
+export const publicCriterionRequest = '기준별 샘플 규정 초안'
 
 const titles = [
   '환자안전보장활동', '진료전달체계와 평가', '환자진료', '의약품관리', '환자권리존중 및 보호',

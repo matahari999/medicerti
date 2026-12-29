@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { law } from '@/lib/writerEvidence'
 import { publicChapters, type PublicRegulationKind } from '@/lib/publicRegulationChapters'
+import { criterionReferences } from '@/lib/criterionReferences'
 
 const clauses = {
   approval: '담당 부서는 관련 규정의 개정 필요성을 검토하고 승인된 최신본과 개정 이력을 관리한다.',
@@ -38,9 +39,12 @@ function publicLaws(kind: PublicRegulationKind, no: string) {
   }))
 }
 
-export async function generatePublicRegulation(kind: PublicRegulationKind, no: string) {
-  const chapter = publicChapters(kind).find((x) => x.no === no)
-  if (!chapter) return Response.json({ error: '지원하는 장을 선택하세요.' }, { status: 400 })
+export async function generatePublicRegulation(kind: PublicRegulationKind, no: string, criterion?: string, includeRaw = false) {
+  const base = publicChapters(kind).find((x) => x.no === no)
+  if (!base) return Response.json({ error: '지원하는 장을 선택하세요.' }, { status: 400 })
+  const selected = criterion ? base.rows.find((row) => row.no === criterion) : undefined
+  if (criterion && !selected) return Response.json({ error: '선택한 장의 기준번호를 확인하세요.' }, { status: 400 })
+  const chapter = selected ? { ...base, rows: [selected] } : base
   const key = process.env.GEMINI_API_KEY?.trim()
   if (!key) return Response.json({ error: '관리자가 Gemini 연결을 설정해야 합니다.' }, { status: 503 })
 
@@ -62,7 +66,7 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
           contents: [{ parts: [{ text: JSON.stringify({
             cycle,
             chapter: { no: chapter.no, title: chapter.title },
-            references: chapter.rows.map(({ no, title, standard, guide }) => ({ no, title, standard, guide })),
+            references: chapter.rows.map(({ no, title, standard, guide, topics }) => ({ no, title, standard, guide, ...(criterion ? { topics } : {}) })),
             laws: verified,
             actions: Object.entries(clauses).map(([code, description]) => ({ code, description })),
           }) }] }],
@@ -114,11 +118,42 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
       plan.items.some((item) => new Set(item.actions).size !== item.actions.length)) throw Error()
 
     // Never render arbitrary model-written text. Render only allowlisted administrative clauses.
-    const title = '제' + chapter.no + '장 ' + chapter.title + ' 규정집 초안'
+    // Retrieve the sample and guide only AFTER the external model request has finished.
+    // Neither their raw text nor their extracted sections are sent to free Gemini.
+    const local = selected ? await criterionReferences(kind, no, selected, includeRaw) : null
+    const title = selected ? selected.no + ' ' + selected.title.replace(/\.$/, '') + ' 규정 초안' : '제' + chapter.no + '장 ' + chapter.title + ' 규정집 초안'
+    const sampleBase = local ? [
+      '샘플 규정집 기반 작성 · ' + (local.sample.status === 'matched' ? '동일 기준 샘플 확인' : local.sample.status === 'not_available' ? '해당 종별 등록 샘플 없음' : '정확히 일치하는 샘플 미확인'),
+      ...(local.sample.raw ? [
+        '기존 샘플 원문 (플랫폼 관리자 전용 · 내부 참고용, 타 기관 재사용 및 개인·기밀정보 포함 여부 확인 필요)',
+        '샘플 출처: ' + local.sample.source + (local.sample.truncated ? ' · 일부 발췌(원문 전체 확인 필요)' : ''),
+        local.sample.raw,
+      ] : local.sample.sections.length ? [
+        '샘플에서 확인된 일반 문서 구성 (기밀정보와 원문 제외)',
+        ...local.sample.sections.map((section, i) => (i + 1) + '. ' + section + ' — 적용 내용은 담당자가 아래 기준·보완안을 검토하여 직접 확정한다.'),
+      ] : ['[확인 필요] 일치하는 샘플 원문이나 구조를 확인하지 못했습니다. 공개 자료 기반 초안으로 표시합니다.']),
+      '인증원 지침 대조 및 보완 검토 초안',
+      ...(local.guideline ? [
+        '보관 인증원 자료 발췌 · ' + local.guideline.title + (local.guideline.pages ? ' · 자료 내 PDF ' + local.guideline.pages + '쪽' : ''),
+        local.guideline.text,
+        '위 발췌는 기준번호와 제목을 대조한 검토 자료입니다. 최신 공식 지침서 전문과 적용 대상은 별도로 확인하세요.',
+      ] : ['[확인 필요] 해당 기준의 보관 지침 원문 발췌를 확인하지 못했습니다. 아래 공식 PDF 색인과 인증원 원문을 확인하세요.']),
+      ...(local.suggestions ? [
+        '기준별 관련 문서·서식·증빙 검토 후보 (카탈로그 요약, 원문 대조 필요)',
+        ...Object.entries(local.suggestions).filter(([, values]) => values?.length).map(([key, values]) =>
+          ({ documents: '규정 및 문서', forms: '서식', checklists: '점검표', evidence: '증빙' } as Record<string, string>)[key] + ': ' + values!.join(' · ')),
+      ] : []),
+      ...(local.sample.coverage?.length ? [
+        '샘플–공개 지침 키워드 대조 (단순 문자열 포함 여부이며 인증 충족 판정이 아님)',
+        ...local.sample.coverage.map(({ topic, present }) => topic + ' · ' + (present ? '샘플에 표현 확인, 현행 지침 대조' : '샘플에서 표현 미확인, 보완 검토')),
+      ] : []),
+      '샘플과 지침 비교: 적용 대상·현행 기준·법령·책임자·주기·관련 증빙·누락 사항을 확인하고 실제 변경 내용은 담당자 승인 후 반영한다.',
+    ] : []
     const body = [
       '검토용 행정 규정 초안 · ' + cycle,
       '공식 지침 전문 또는 병원 승인 규정이 아닙니다. 임상 절차·법적 적용 여부는 전문 담당자가 원문과 대조하여 확정해야 합니다.',
       ...(kind === 'psychiatric' ? ['6주기 정신의료기관 평가 자료입니다. 정신병원 인증과 구분하여 적용 여부를 확인하세요.'] : []),
+      ...sampleBase,
       '1. 목적 및 범위',
       chapter.title + ' 관련 공개 기준별 규정 문서, 책임과 증빙 관리의 기본 틀을 마련한다. 실제 적용 대상과 제외 기준: [확인 필요]',
       '2. 책임 및 승인',
@@ -142,8 +177,12 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
       '관련 서식 목록·보관 위치·보관 기간·검토 주기·개정 이력: [직접 입력]',
       '공개 기준 원문 및 최신 공지: https://www.koiha.or.kr/ · 승인 전 실제 적용 조건을 확인한다.',
     ].join('\n\n')
-    return Response.json({ docs: [{ title, body, chapter: no }], lawWarnings: laws.filter(({ entry }) => entry.warning).length }, { headers: { 'Cache-Control': 'no-store' } })
+    return Response.json({
+      docs: [{ title, body, chapter: no, ...(criterion ? { criterion } : {}) }],
+      lawWarnings: laws.filter(({ entry }) => entry.warning).length,
+      ...(local ? { sampleStatus: local.sample.status, guidelineMatched: !!local.guideline } : {}),
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
-    return Response.json({ error: '해당 장의 완전한 Gemini 응답을 받지 못했습니다. 다시 시도하세요.' }, { status: 502 })
+    return Response.json({ error: '해당 장/기준의 완전한 Gemini 응답을 받지 못했습니다. 다시 시도하세요.' }, { status: 502 })
   }
 }
