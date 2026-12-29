@@ -12,7 +12,7 @@ const faqs = [
   },
   {
     q: 'API 키는 어떻게 설정하나요?',
-    a: 'Vercel 프로젝트의 Settings → Environment Variables에 Anthropic Console에서 발급한 ANTHROPIC_API_KEY를 설정한 뒤 재배포하세요.',
+    a: '문서 비서의 무료 Gemini 빈 서식은 Vercel 서버 환경변수 GEMINI_API_KEY를 설정한 뒤 재배포하세요. 다른 Claude 기능은 ANTHROPIC_API_KEY를 별도로 사용합니다.',
   },
   {
     q: '공식 인증기준집을 직접 입력할 수 있나요?',
