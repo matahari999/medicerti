@@ -10,7 +10,7 @@ const nursingSamples = [
   '제1장 환자안전보장활동_250810', '제2장 진료전달체계와 평가_250810',
   '제3장 환자진료_250810', '제4장 의약품 관리 규정_250810',
   '제5장 환자 권리존중 및 보호_250810', '제6장 질향상 및 환자안전 활동_250810',
-  '제7장 감염관리 규정_250810', '제8장 경영 및 조직_250810',
+  '제7장 감염관리_250810', '제8장 경영 및 조직_250810',
   '제9장 인적자원관리 수정_250829', '제10장 시설 및 환경관리 수정_250630',
   '제11장 의료정보 의무기록관리_250810', '제12장 성과관리- 250810',
 ]
@@ -76,13 +76,16 @@ export async function criterionReferences(kind: PublicRegulationKind, chapter: s
       .or('hospital_type.is.null,hospital_type.eq.' + (kind === 'nursing' ? 'long_term_care' : 'psychiatric'))
       .order('page_from').order('id').limit(80).abortSignal(AbortSignal.timeout(6500))
     const sampleTitle = nursingSamples[Number(chapter) - 1]
-    const sampleQuery = kind === 'nursing' && sampleTitle
+    const sampleQuery = () => kind === 'nursing' && sampleTitle
       ? db.from('reference_chunks').select(fields).eq('source_kind', 'uploaded_pdf')
         .eq('source_title', sampleTitle).eq('reg_code', criterion.no)
         .or('hospital_type.is.null,hospital_type.eq.long_term_care')
         .order('page_from').order('id').limit(32).abortSignal(AbortSignal.timeout(6500))
       : Promise.resolve({ data: [], error: null })
-    const [guideResult, sampleResult] = await Promise.all([guideQuery, sampleQuery])
+    const guideResult = await guideQuery
+    let sampleResult = await sampleQuery()
+    // A transient authentication-claims failure is retried once using the same narrowly scoped query.
+    if (sampleResult.error?.code === 'PGRST303') sampleResult = await sampleQuery()
     diagnostic.sampleRows = sampleResult.data?.length ?? 0
     diagnostic.guideRows = guideResult.data?.length ?? 0
     diagnostic.sampleError = sampleResult.error?.code ?? ''
