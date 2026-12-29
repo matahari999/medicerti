@@ -79,7 +79,7 @@ export function Hero() {
             </a>
           </div>
           <p className="text-sm text-slate-400">
-            로그인 후 AI 작성과 수정 요청을 사용할 수 있습니다. AI 연결이 필요합니다.
+            로그인 후 무료 Gemini로 지정된 비기밀 빈 서식을 작성할 수 있습니다. 실제 내용은 직접 수정하세요.
           </p>
         </div>
         <fieldset
