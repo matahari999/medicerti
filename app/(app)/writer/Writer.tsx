@@ -8,13 +8,13 @@ import pages from '@/lib/sourcePages.json'
 import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
 import { publicGeminiPresets, publicGeminiTitle } from '@/lib/publicGeminiPresets'
-import { publicChapters, publicRegulationRequest } from '@/lib/publicRegulationChapters'
+import { publicChapters, publicRegulationRequest, publicCriterionRequest } from '@/lib/publicRegulationChapters'
 import Dictate from './Dictate'
 import Review from './Review'
 import Changes from './Changes'
 
 type Hospital = { id: string; name: string; psy: boolean; role: string }
-type Doc = { title: string; body: string; chapter?: string }
+type Doc = { title: string; body: string; chapter?: string; criterion?: string }
 const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 const btn =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:border-teal-600 disabled:opacity-50'
@@ -96,6 +96,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const [message, tell] = useState('')
   const [consent, allow] = useState(false)
   const [chapter, setChapter] = useState('1')
+  const [criterion, setCriterion] = useState('')
   const [chapterProgress, setChapterProgress] = useState('')
   const [basis, showBasis] = useState<{
     checked: string
@@ -104,11 +105,15 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const publicInputsEmpty = !notes.trim() && !old && !Object.values(meeting).some(Boolean)
   const publicReady = !!publicGeminiTitle(prompt.trim()) && publicInputsEmpty
   const chapters = publicChapters(kind)
-  const completedChapters = docs.filter((doc) => doc.chapter).length
+  const completedChapters = docs.filter((doc) => doc.chapter && !doc.criterion).length
+  const allCriteria = chapters.flatMap((item) => item.rows.map((row) => ({ chapter: item.no, ...row })))
+  const currentCriteria = allCriteria.filter((item) => item.chapter === chapter)
+  const currentCriterion = currentCriteria.find((item) => item.no === criterion) ?? currentCriteria[0]
+  const completedCriteria = docs.filter((doc) => doc.criterion).length
   const selected = docs[index]
   const refs = pages[kind].filter((row) => sources.includes(row.no))
-  const cite = (title: string, chapterNo?: string) =>
-    (chapterNo ? pages[kind].filter((row) => row.no.split('.')[0] === chapterNo) : refs)
+  const cite = (title: string, chapterNo?: string, criterionNo?: string) =>
+    (criterionNo ? pages[kind].filter((row) => row.no === criterionNo) : chapterNo ? pages[kind].filter((row) => row.no.split('.')[0] === chapterNo) : refs)
       .filter((x) => {
         if (chapterNo) return true
         if (refs.some((r) => r.no === '8.1') && refs.some((r) => r.no.startsWith('7.'))) {
@@ -119,7 +124,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       })
       .map((x) => x.no + ' (기준서 PDF ' + x.standard + '쪽, 지침서 PDF ' + x.guide + '쪽)')
       .join(', ')
-  const citation = cite(selected?.title || '', selected?.chapter)
+  const citation = cite(selected?.title || '', selected?.chapter, selected?.criterion)
   const fieldMap = { ...fields, 병원명: h.name, 기준: cycle, 근거: citation || '[확인 필요]' }
   useEffect(() => {
     try {
@@ -206,8 +211,8 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   }
   function generateChapters(all: boolean) {
     if (!consent || !publicInputsEmpty || h.role === 'viewer') return
-    const existing = docs.filter((doc) => doc.chapter)
-    if (docs.some((doc) => !doc.chapter) && !window.confirm('현재 초안을 장별 규정집으로 바꿀까요?')) return
+    const existing = docs.filter((doc) => doc.chapter && !doc.criterion)
+    if (docs.some((doc) => !doc.chapter || doc.criterion) && !window.confirm('현재 초안을 장별 규정집으로 바꿀까요?')) return
     const targets = all ? chapters.filter((item) => !existing.some((doc) => doc.chapter === item.no)) : chapters.filter((item) => item.no === chapter)
     if (!targets.length) {
       tell('모든 장을 작성했습니다. 전체 ZIP 저장을 이용하세요.')
@@ -242,6 +247,47 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       }
     })
   }
+  function generateCriteria(mode: 'one' | 'chapter' | 'all') {
+    if (!consent || !publicInputsEmpty || h.role === 'viewer') return
+    const existing = docs.filter((doc) => doc.criterion)
+    if (docs.some((doc) => !doc.criterion) && !window.confirm('현재 초안을 기준별 규정집으로 바꿀까요?')) return
+    const targets = (mode === 'one' ? currentCriterion ? [currentCriterion] : [] : mode === 'chapter' ? currentCriteria : allCriteria)
+      .filter((item) => mode === 'one' || !existing.some((doc) => doc.criterion === item.no))
+    if (!targets.length) {
+      tell('선택 범위의 모든 기준을 작성했습니다.')
+      return
+    }
+    return run(async () => {
+      let collected = [...existing]
+      let missingSample = 0, missingGuide = 0, lawWarnings = 0
+      showBasis(null)
+      try {
+        for (const item of targets) {
+          setChapterProgress(item.no + ' 기준 생성 중 · ' + collected.length + '/' + allCriteria.length + '기준 완료')
+          const res = await fetch('/api/writer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hospitalId: h.id, request: publicCriterionRequest, chapter: item.chapter, criterion: item.no, notes: '', previous: '', numbers: [] }),
+          })
+          const json = await res.json()
+          if (!res.ok) throw Error(json.error || '기준별 초안 생성에 실패했습니다.')
+          if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].criterion !== item.no)
+            throw Error('기준별 응답이 올바르지 않습니다.')
+          collected = [...collected.filter((doc) => doc.criterion !== item.no), json.docs[0]]
+            .sort((a, b) => allCriteria.findIndex((row) => row.no === a.criterion) - allCriteria.findIndex((row) => row.no === b.criterion))
+          missingSample += json.sampleStatus === 'matched' ? 0 : 1
+          missingGuide += json.guidelineMatched ? 0 : 1
+          lawWarnings += Number(json.lawWarnings) || 0
+          setDocs(collected)
+          choose(collected.findIndex((doc) => doc.criterion === item.no))
+          bind([])
+        }
+        tell(collected.length + '/' + allCriteria.length + '기준 작성 완료. 이번 작성 중 샘플 미확인 ' + missingSample + '건, 지침 발췌 미확인 ' + missingGuide + '건, 법령 조회 실패 ' + lawWarnings + '건. 초안의 확인 필요 항목을 검토한 뒤 저장하세요.')
+      } finally {
+        setChapterProgress('')
+      }
+    })
+  }
   async function exportDocs(items: Doc[]) {
     const files: Record<string, Uint8Array> = {}
     for (const [i, x] of items.entries()) {
@@ -254,7 +300,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           )
       files[name] = renderHwpx(bytes, {
         ...fieldMap,
-        근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title, x.chapter) || '[확인 필요]',
+        근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title, x.chapter, x.criterion) || '[확인 필요]',
         제목: x.title,
         본문: x.body,
       })
@@ -541,6 +587,23 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               <button type="button" className={primary} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy || completedChapters === chapters.length} onClick={() => generateChapters(true)}>전체 생성(이어하기)</button>
             </div>
             <p className="text-xs text-slate-600">{completedChapters}/{chapters.length}장 완료 · 위 전송 동의가 필요합니다. 메모나 기존 문서를 입력한 상태에서는 생성할 수 없습니다. 무료 한도 초과 시 현재 화면에서 이어서 생성하거나 완료한 장을 ZIP으로 저장하세요.</p>
+            <div className="space-y-3 border-t pt-4">
+              <h3 className="font-semibold">샘플 규정집 기반 · 기준별 작성</h3>
+              <p className="text-sm text-slate-600">등록된 샘플에서 같은 기준번호와 제목을 찾고, 인증원 보관 지침·법령·관련 서식 및 증빙을 대조합니다. 플랫폼 관리자는 일치한 샘플 원문을 초안으로 불러올 수 있습니다. 다른 사용자는 비기밀 문서 구성만 반영합니다. 샘플 원문은 Gemini에 전송하지 않습니다.</p>
+              {h.psy && <p className="text-xs text-amber-700">정신의료기관용 등록 샘플이 없으면 공개 자료 기반 초안으로 표시합니다.</p>}
+              <label className="block text-sm">
+                작성할 기준
+                <select className={input + ' mt-1'} value={currentCriterion?.no ?? ''} onChange={(e) => setCriterion(e.target.value)}>
+                  {currentCriteria.map((item) => <option key={item.no} value={item.no}>{item.no} {item.title}</option>)}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={primary} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy} onClick={() => generateCriteria('one')}>선택 기준 샘플 초안</button>
+                <button type="button" className={btn} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy} onClick={() => generateCriteria('chapter')}>선택 장 기준별 전체</button>
+                <button type="button" className={btn} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy || completedCriteria === allCriteria.length} onClick={() => generateCriteria('all')}>모든 기준 순차 생성(이어하기)</button>
+              </div>
+              <p className="text-xs text-slate-600">{completedCriteria}/{allCriteria.length}기준 완료 · 기준별 한글 파일 저장 또는 전체 ZIP 저장. 원문과 임상 절차는 담당자 검토·승인 후 사용하세요.</p>
+            </div>
           </section>
           <details className="space-y-3 rounded-2xl border bg-white p-5">
             <summary className="cursor-pointer font-bold">

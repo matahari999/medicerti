@@ -16,6 +16,8 @@ let kind = 'psychiatric'
 let lawCalls = 0
 let evidenceCalls = 0
 let lawFailure = false
+let platformAdmin = false
+let referenceCalls = 0
 const db = {
   auth: { getUser: async () => ({ data: { user: { id: 'test' } } }) },
   from(table) {
@@ -30,7 +32,7 @@ const db = {
         return this
       },
       async maybeSingle() {
-        return { data: table === 'hospitals' ? { type: kind } : member ? { role: 'manager' } : null }
+        return { data: table === 'hospitals' ? { type: kind } : table === 'profiles' ? { is_platform_admin: platformAdmin } : member ? { role: 'manager' } : null }
       },
     }
   },
@@ -39,6 +41,8 @@ const presets = {}
 new Function('exports', compile(fs.readFileSync('lib/publicGeminiPresets.ts', 'utf8')))(presets)
 const chapters = {}
 const regulation = {}
+const actualReferences = {}
+const catalog = {}
 const live = process.argv.includes('--live')
 let realLaw
 if (live) {
@@ -61,6 +65,14 @@ const modules = {
   },
   '@/lib/publicRegulationChapters': chapters,
   '@/lib/publicRegulation': regulation,
+  '@/lib/standardCatalog': catalog,
+  '@/lib/criterionReferences': {
+    criterionReferences: async (kind, chapter, criterion, includeRaw) => {
+      referenceCalls++
+      if (live) return actualReferences.criterionReferences(kind, chapter, criterion, includeRaw)
+      return { sample: { status: 'matched', sections: ['목적'], ...(includeRaw ? { raw: 'PRIVATE_SAMPLE_RAW', source: 'PRIVATE_SAMPLE_TITLE' } : {}) }, guideline: { title: '공개 지침', pages: '1', text: 'PUBLIC_GUIDE_FIXTURE' }, suggestions: { documents: ['관련 규정'], forms: [], checklists: [], evidence: [] } }
+    },
+  },
   '@/lib/publicGeminiPresets': presets,
   '@/lib/supabase/server': { createClient: async () => db },
   '@/lib/sourcePages.json': pageIndex,
@@ -68,6 +80,8 @@ const modules = {
 const load = (path, target) =>
   new Function('exports', 'require', compile(fs.readFileSync(path, 'utf8')))(target, (name) => modules[name] || require(name))
 load('lib/publicRegulationChapters.ts', chapters)
+load('lib/standardCatalog.ts', catalog)
+load('lib/criterionReferences.ts', actualReferences)
 load('lib/publicRegulation.ts', regulation)
 new Function('exports', 'require', compile(source))(moduleExports, (name) => modules[name] || require(name))
 const call = (overrides = {}) =>
@@ -122,6 +136,7 @@ const call = (overrides = {}) =>
   assert.match(docs[0].title, /회의/)
   console.log('PASS', live ? 'live Gemini, simulated membership' : 'mock Gemini, data isolation and membership')
   const chapterCall = (chapter, overrides = {}) => call({ request: chapters.publicRegulationRequest, chapter, ...overrides })
+  const criterionCall = (chapter, criterion, overrides = {}) => chapterCall(chapter, { request: chapters.publicCriterionRequest, criterion, ...overrides })
   if (!live) {
     const before = evidenceCalls
     const lawsBefore = lawCalls
@@ -178,6 +193,37 @@ const call = (overrides = {}) =>
     global.fetch = async () => Response.json({}, { status: 429 })
     assert.equal((await chapterCall('1')).status, 429)
     console.log('PASS all', count, 'chapter drafts; public-only payload, legal lookup failure, malformed output, quota')
+    kind = 'nursing'
+    const item = pageIndex.nursing.find(x => x.no === '7.1')
+    const record = { id: '1', source_id: 'owner-sample', source_title: '등록 샘플', reg_code: '7.1', reg_title: '감염예방 및 관리체계', page_from: 1, page_to: 2, content: '제1조 목적 PRIVATE_SAMPLE_RAW' }
+    assert.equal(actualReferences.matchSampleRows([record], item, '감염예방·관리체계').length, 1)
+    assert.equal(actualReferences.matchSampleRows([{ ...record, reg_code: '7.2' }], item, '감염예방·관리체계').length, 0)
+    assert.equal(actualReferences.matchSampleRows([{ ...record, reg_title: '직원 인사정보' }], item, '감염예방·관리체계').length, 0)
+    assert.equal(actualReferences.matchSampleRows([record, { ...record, source_id: 'other' }], item, '감염예방·관리체계').length, 0)
+    assert(actualReferences.guidelineExtract([{ ...record, reg_code: null, content: '7.1 감염예방 및 관리체계를 운영한다. 공개 지침' }], item, '감염예방·관리체계'))
+    assert.equal(actualReferences.guidelineExtract([{ ...record, reg_code: null, content: '17.1 감염예방 및 관리체계를 운영한다.' }], item, '감염예방·관리체계'), null)
+    global.fetch = async (url, init) => {
+      assert(!init.body.includes('PRIVATE_'))
+      assert(!init.body.includes('PUBLIC_GUIDE_FIXTURE'))
+      const input = JSON.parse(JSON.parse(init.body).contents[0].parts[0].text)
+      assert.deepEqual(input.references.map(x => x.no), ['7.1'])
+      return responseTo([{ no: '7.1', actions: ['approval', 'records'] }])
+    }
+    const beforeRefs = referenceCalls
+    assert.equal((await criterionCall('7', '8.1')).status, 400)
+    assert.equal((await criterionCall('7', '7.1', { notes: 'PRIVATE_NOTES' })).status, 400)
+    assert.equal(referenceCalls, beforeRefs)
+    const normal = await criterionCall('7', '7.1')
+    assert.equal(normal.status, 200)
+    const normalOutput = await normal.json()
+    assert.equal(normalOutput.docs[0].criterion, '7.1')
+    assert(normalOutput.docs[0].body.includes('PUBLIC_GUIDE_FIXTURE'))
+    assert(!normalOutput.docs[0].body.includes('PRIVATE_SAMPLE'))
+    platformAdmin = true
+    const admin = await criterionCall('7', '7.1')
+    assert.equal(admin.status, 200)
+    assert((await admin.json()).docs[0].body.includes('PRIVATE_SAMPLE_RAW'))
+    console.log('PASS criterion exact match, private sample excluded from Gemini and restricted to platform admin')
   } else {
     kind = 'nursing'
     const result = await chapterCall('8')
@@ -187,5 +233,13 @@ const call = (overrides = {}) =>
     for (const ref of chapters.publicChapters(kind).find(x => x.no === '8').rows)
       assert(output.docs[0].body.includes(ref.no + ' ' + ref.title))
     console.log('PASS live public regulation chapter 8; public law warnings=' + output.lawWarnings)
+    const criterion = await criterionCall('7', '7.1')
+    assert.equal(criterion.status, 200)
+    const one = await criterion.json()
+    assert.equal(one.docs[0].criterion, '7.1')
+    console.log('LIVE criterion sample status=' + one.sampleStatus + '; guideline matched=' + one.guidelineMatched + '; law warnings=' + one.lawWarnings)
+    assert.equal(one.sampleStatus, 'matched')
+    assert(one.guidelineMatched)
+    console.log('PASS live 7.1 sample and guideline, public-only Gemini')
   }
 })().catch((error) => { console.error(error); process.exitCode = 1 })
