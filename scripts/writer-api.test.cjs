@@ -12,6 +12,10 @@ const compile = (code) =>
   }).outputText
 const moduleExports = {}
 let member = false
+let kind = 'psychiatric'
+let lawCalls = 0
+let evidenceCalls = 0
+let lawFailure = false
 const db = {
   auth: { getUser: async () => ({ data: { user: { id: 'test' } } }) },
   from(table) {
@@ -26,19 +30,45 @@ const db = {
         return this
       },
       async maybeSingle() {
-        return { data: table === 'hospitals' ? { type: 'psychiatric' } : member ? { role: 'manager' } : null }
+        return { data: table === 'hospitals' ? { type: kind } : member ? { role: 'manager' } : null }
       },
     }
   },
 }
 const presets = {}
 new Function('exports', compile(fs.readFileSync('lib/publicGeminiPresets.ts', 'utf8')))(presets)
+const chapters = {}
+const regulation = {}
+const live = process.argv.includes('--live')
+let realLaw
+if (live) {
+  const actual = {}
+  new Function('exports', 'require', compile(fs.readFileSync('lib/writerEvidence.ts', 'utf8')))(actual, require)
+  realLaw = actual.law
+}
+const pageIndex = require('../lib/sourcePages.json')
 const modules = {
-  '@/lib/writerEvidence': { evidence: async () => ({ checked: 'test', entries: [{label:'PRIVATE_EVIDENCE',text:'PRIVATE_BODY'}] }) },
+  '@/lib/writerEvidence': {
+    evidence: async () => {
+      evidenceCalls++
+      return { checked: 'test', entries: [{label:'PRIVATE_EVIDENCE',text:'PRIVATE_BODY'}] }
+    },
+    law: async (name, articles) => {
+      lawCalls++
+      if (live) return realLaw(name, articles)
+      return { label: name, text: lawFailure ? 'UNVERIFIED' : 'PUBLIC_LAW_FIXTURE', url: 'https://www.law.go.kr/', warning: lawFailure }
+    },
+  },
+  '@/lib/publicRegulationChapters': chapters,
+  '@/lib/publicRegulation': regulation,
   '@/lib/publicGeminiPresets': presets,
   '@/lib/supabase/server': { createClient: async () => db },
-  '@/lib/sourcePages.json': require('../lib/sourcePages.json'),
+  '@/lib/sourcePages.json': pageIndex,
 }
+const load = (path, target) =>
+  new Function('exports', 'require', compile(fs.readFileSync(path, 'utf8')))(target, (name) => modules[name] || require(name))
+load('lib/publicRegulationChapters.ts', chapters)
+load('lib/publicRegulation.ts', regulation)
 new Function('exports', 'require', compile(source))(moduleExports, (name) => modules[name] || require(name))
 const call = (overrides = {}) =>
   moduleExports.POST({
@@ -55,7 +85,6 @@ const call = (overrides = {}) =>
   assert.equal((await call()).status, 403)
   member = true
   assert.equal((await call({ numbers: ['12.1'] })).status, 400)
-  const live = process.argv.includes('--live')
   if (!live) {
     let calls = 0
     global.fetch = async () => { calls++; throw Error('unexpected request') }
@@ -92,4 +121,71 @@ const call = (overrides = {}) =>
   const { docs } = await response.json()
   assert.match(docs[0].title, /회의/)
   console.log('PASS', live ? 'live Gemini, simulated membership' : 'mock Gemini, data isolation and membership')
+  const chapterCall = (chapter, overrides = {}) => call({ request: chapters.publicRegulationRequest, chapter, ...overrides })
+  if (!live) {
+    const before = evidenceCalls
+    const lawsBefore = lawCalls
+    assert.equal((await chapterCall('12')).status, 400)
+    assert.equal((await chapterCall('1', { request: 'PRIVATE_REQUEST' })).status, 400)
+    assert.equal((await chapterCall('1', { notes: 'PRIVATE_NOTES' })).status, 400)
+    assert.equal((await chapterCall('1', { previous: 'PRIVATE_DRAFT' })).status, 400)
+    assert.equal((await chapterCall('1', { preview: true })).status, 400)
+    assert.equal((await chapterCall('1', { numbers: ['1.1'] })).status, 400)
+    assert.equal(evidenceCalls, before)
+    assert.equal(lawCalls, lawsBefore)
+    member = false
+    assert.equal((await chapterCall('1')).status, 403)
+    member = true
+    const responseTo = (items) => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ items }) }] } }] })
+    global.fetch = async (url, init) => {
+      assert.match(url, /gemini-3.5-flash-lite:generateContent$/)
+      assert(!init.body.includes('PRIVATE_'))
+      assert(!init.body.includes('00000000-0000-4000-8000-000000000001'))
+      assert(!init.body.includes('UNVERIFIED'))
+      const input = JSON.parse(JSON.parse(init.body).contents[0].parts[0].text)
+      assert(input.laws.length > 0)
+      if (lawFailure) assert(input.laws.every(x => x.label.includes('현행 재확인 필요')))
+      assert.deepEqual(input.references.map(x => x.no), pageIndex[kind].filter(x => x.no.split('.')[0] === input.chapter.no).map(x => x.no))
+      return responseTo(input.references.map((x) => ({ no: x.no, actions: ['approval', 'records'] })))
+    }
+    let count = 0
+    for (kind of ['nursing', 'psychiatric']) {
+      const all = chapters.publicChapters(kind)
+      assert.equal(all.length, kind === 'nursing' ? 12 : 11)
+      assert.equal(all.reduce((n, x) => n + x.rows.length, 0), kind === 'nursing' ? 60 : 44)
+      for (const item of all) {
+        const res = await chapterCall(item.no)
+        assert.equal(res.status, 200)
+        const output = await res.json()
+        assert.equal(output.docs[0].chapter, item.no)
+        for (const ref of item.rows) assert(output.docs[0].body.includes(ref.no + ' ' + ref.title))
+        assert(!output.docs[0].body.includes('PRIVATE_'))
+        assert.equal(output.lawWarnings, 0)
+        count++
+      }
+    }
+    lawFailure = true
+    const res = await chapterCall('1')
+    assert.equal(res.status, 200)
+    const missing = await res.json()
+    assert(missing.lawWarnings > 0)
+    assert(missing.docs[0].body.includes('조회 실패'))
+    assert(!missing.docs[0].body.includes('UNVERIFIED'))
+    lawFailure = false
+    assert.equal(evidenceCalls, before)
+    global.fetch = async () => responseTo([{no:'1.1',actions:['PRIVATE_INSTRUCTION','records']}])
+    assert.equal((await chapterCall('1')).status, 502)
+    global.fetch = async () => Response.json({}, { status: 429 })
+    assert.equal((await chapterCall('1')).status, 429)
+    console.log('PASS all', count, 'chapter drafts; public-only payload, legal lookup failure, malformed output, quota')
+  } else {
+    kind = 'nursing'
+    const result = await chapterCall('8')
+    assert.equal(result.status, 200)
+    const output = await result.json()
+    assert.equal(output.docs[0].chapter, '8')
+    for (const ref of chapters.publicChapters(kind).find(x => x.no === '8').rows)
+      assert(output.docs[0].body.includes(ref.no + ' ' + ref.title))
+    console.log('PASS live public regulation chapter 8; public law warnings=' + output.lawWarnings)
+  }
 })().catch((error) => { console.error(error); process.exitCode = 1 })

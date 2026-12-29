@@ -79,7 +79,7 @@ export function Hero() {
             </a>
           </div>
           <p className="text-sm text-slate-400">
-            로그인 후 무료 Gemini로 지정된 비기밀 빈 서식을 작성할 수 있습니다. 실제 내용은 직접 수정하세요.
+            로그인 후 무료 Gemini로 비기밀 빈 서식과 장별 행정 규정집 초안을 작성할 수 있습니다. 실제 내용은 직접 검토·수정하세요.
           </p>
         </div>
         <fieldset

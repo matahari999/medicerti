@@ -8,12 +8,13 @@ import pages from '@/lib/sourcePages.json'
 import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
 import { standardDraft } from '@/lib/standardDraft'
 import { publicGeminiPresets, publicGeminiTitle } from '@/lib/publicGeminiPresets'
+import { publicChapters, publicRegulationRequest } from '@/lib/publicRegulationChapters'
 import Dictate from './Dictate'
 import Review from './Review'
 import Changes from './Changes'
 
 type Hospital = { id: string; name: string; psy: boolean; role: string }
-type Doc = { title: string; body: string }
+type Doc = { title: string; body: string; chapter?: string }
 const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 const btn =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:border-teal-600 disabled:opacity-50'
@@ -94,17 +95,22 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
   const [busy, wait] = useState(false)
   const [message, tell] = useState('')
   const [consent, allow] = useState(false)
+  const [chapter, setChapter] = useState('1')
+  const [chapterProgress, setChapterProgress] = useState('')
   const [basis, showBasis] = useState<{
     checked: string
     entries: { label: string; url?: string; text: string; warning?: boolean }[]
   } | null>(null)
-  const publicReady =
-    !!publicGeminiTitle(prompt.trim()) && !notes.trim() && !old && !Object.values(meeting).some(Boolean)
+  const publicInputsEmpty = !notes.trim() && !old && !Object.values(meeting).some(Boolean)
+  const publicReady = !!publicGeminiTitle(prompt.trim()) && publicInputsEmpty
+  const chapters = publicChapters(kind)
+  const completedChapters = docs.filter((doc) => doc.chapter).length
   const selected = docs[index]
   const refs = pages[kind].filter((row) => sources.includes(row.no))
-  const cite = (title: string) =>
-    refs
+  const cite = (title: string, chapterNo?: string) =>
+    (chapterNo ? pages[kind].filter((row) => row.no.split('.')[0] === chapterNo) : refs)
       .filter((x) => {
+        if (chapterNo) return true
         if (refs.some((r) => r.no === '8.1') && refs.some((r) => r.no.startsWith('7.'))) {
           if (/운영위원회/.test(title)) return x.no === '8.1'
           if (/감염/.test(title)) return x.no.startsWith('7.')
@@ -113,7 +119,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       })
       .map((x) => x.no + ' (기준서 PDF ' + x.standard + '쪽, 지침서 PDF ' + x.guide + '쪽)')
       .join(', ')
-  const citation = cite(selected?.title || '')
+  const citation = cite(selected?.title || '', selected?.chapter)
   const fieldMap = { ...fields, 병원명: h.name, 기준: cycle, 근거: citation || '[확인 필요]' }
   useEffect(() => {
     try {
@@ -198,6 +204,44 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       open(json.docs, true)
     })
   }
+  function generateChapters(all: boolean) {
+    if (!consent || !publicInputsEmpty || h.role === 'viewer') return
+    const existing = docs.filter((doc) => doc.chapter)
+    if (docs.some((doc) => !doc.chapter) && !window.confirm('현재 초안을 장별 규정집으로 바꿀까요?')) return
+    const targets = all ? chapters.filter((item) => !existing.some((doc) => doc.chapter === item.no)) : chapters.filter((item) => item.no === chapter)
+    if (!targets.length) {
+      tell('모든 장을 작성했습니다. 전체 ZIP 저장을 이용하세요.')
+      return
+    }
+    return run(async () => {
+      let collected = [...existing]
+      let warnings = 0
+      showBasis(null)
+      try {
+        for (const item of targets) {
+          setChapterProgress('제' + item.no + '장 생성 중 · ' + collected.length + '/' + chapters.length + '장 완료')
+          const res = await fetch('/api/writer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hospitalId: h.id, request: publicRegulationRequest, chapter: item.no, notes: '', previous: '', numbers: [] }),
+          })
+          const json = await res.json()
+          if (!res.ok) throw Error(json.error || '장별 초안 생성에 실패했습니다.')
+          if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].chapter !== item.no)
+            throw Error('장별 응답이 올바르지 않습니다.')
+          collected = [...collected.filter((doc) => doc.chapter !== item.no), json.docs[0]]
+            .sort((a, b) => Number(a.chapter) - Number(b.chapter))
+          warnings += Number(json.lawWarnings) || 0
+          setDocs(collected)
+          choose(collected.findIndex((doc) => doc.chapter === item.no))
+          bind([])
+        }
+        tell(collected.length + '/' + chapters.length + '장 작성 완료. ' + (warnings ? '일부 법령 조회 실패 표시가 있으니 원문을 확인하세요. ' : '') + '한글 파일로 저장하고 적용 전 담당자 검토를 받으세요.')
+      } finally {
+        setChapterProgress('')
+      }
+    })
+  }
   async function exportDocs(items: Doc[]) {
     const files: Record<string, Uint8Array> = {}
     for (const [i, x] of items.entries()) {
@@ -210,7 +254,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           )
       files[name] = renderHwpx(bytes, {
         ...fieldMap,
-        근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title) || '[확인 필요]',
+        근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title, x.chapter) || '[확인 필요]',
         제목: x.title,
         본문: x.body,
       })
@@ -385,9 +429,9 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                 }}
               />
             </label>
-            <p className="text-xs text-slate-600">무료 Gemini는 운영위원회 회의록, 규정관리 점검표, 직원교육 참석 기록표의 빈 서식만 작성합니다. 실제 문서 작성·수정 및 기타 요청은 AI 없이 진행하세요.</p>
+            <p className="text-xs text-slate-600">무료 Gemini는 일반 빈 서식과 공개 기준 기반 장별 행정 규정집 초안을 작성합니다. 실제 기관 내용과 임상 절차는 직접 작성·검토하세요.</p>
             <label className="block text-xs leading-relaxed">
-              <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 무료 Gemini에 일반 빈 서식 종류와 공개 기준 색인만 전송하는 데 동의합니다. 병원 정보, 메모, 업로드 문서, 실제 초안은 전송하지 않습니다.
+              <input type="checkbox" checked={consent} onChange={(e) => allow(e.target.checked)} /> 무료 Gemini에 지정된 서식 종류, 공개 기준 색인 및 장별 규정집용 확인된 공개 법령 발췌만 전송하는 데 동의합니다. 병원 정보, 메모, 업로드 문서, 실제 초안은 전송하지 않습니다.
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -479,6 +523,25 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               </button>
             </div>
           </section>
+          <section className="space-y-3 rounded-2xl border bg-white p-5">
+            <h2 className="font-bold">전체 규정집 · 공개 자료 전용 Gemini</h2>
+            <p className="text-sm text-slate-600">
+              {cycle} · {chapters.length}개 장 / {pages[kind].length}개 기준. 공개 기준 색인과 조회된 법령으로
+              행정 관리 규정 초안을 구성합니다. 임상 판단·처치와 실제 기관 절차는 전문 담당자 확인란으로 남깁니다.
+              {h.psy && ' 정신의료기관 평가 자료이며 정신병원 인증과 구분합니다.'}
+            </p>
+            <label className="block text-sm">
+              작성할 장
+              <select className={input + ' mt-1'} value={chapter} onChange={(e) => setChapter(e.target.value)}>
+                {chapters.map((item) => <option key={item.no} value={item.no}>제{item.no}장 {item.title} ({item.rows.length}기준)</option>)}
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btn} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy} onClick={() => generateChapters(false)}>선택한 장 생성</button>
+              <button type="button" className={primary} disabled={!consent || !publicInputsEmpty || h.role === 'viewer' || busy || completedChapters === chapters.length} onClick={() => generateChapters(true)}>전체 생성(이어하기)</button>
+            </div>
+            <p className="text-xs text-slate-600">{completedChapters}/{chapters.length}장 완료 · 위 전송 동의가 필요합니다. 메모나 기존 문서를 입력한 상태에서는 생성할 수 없습니다. 무료 한도 초과 시 현재 화면에서 이어서 생성하거나 완료한 장을 ZIP으로 저장하세요.</p>
+          </section>
           <details className="space-y-3 rounded-2xl border bg-white p-5">
             <summary className="cursor-pointer font-bold">
               기관 양식 · {template || minutesTemplate ? '등록 양식' : '기본 양식 자동 선택'}
@@ -566,7 +629,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
         </div>
         <section className="min-w-0 space-y-4 rounded-2xl border bg-white p-5">
           <h2 className="font-bold">초안 검토 · {h.name}</h2>
-          {busy && <p role="status">처리 중입니다…</p>}
+          {busy && <p role="status">{chapterProgress || '처리 중입니다…'}</p>}
           {message && (
             <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm">
               {message}
