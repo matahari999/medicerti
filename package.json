@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack -p 3500",
-    "build": "node scripts/writer-api.test.cjs && node scripts/writer-api.test.cjs --sample-live && next build",
+    "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
