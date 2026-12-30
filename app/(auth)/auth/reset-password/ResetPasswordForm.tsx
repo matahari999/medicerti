@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-export default function ResetPasswordForm({ tokenHash }: { tokenHash: string }) {
+export default function ResetPasswordForm({ tokenHash, code }: { tokenHash: string; code: string }) {
   const [state, action, pending] = useActionState(resetPasswordAction, null)
   if (state?.success) {
     return (
@@ -21,7 +21,8 @@ export default function ResetPasswordForm({ tokenHash }: { tokenHash: string }) 
   }
   return (
     <form action={action} className="space-y-4">
-      <input type="hidden" name="token_hash" value={tokenHash} />
+      {tokenHash && <input type="hidden" name="token_hash" value={tokenHash} />}
+      {code && <input type="hidden" name="code" value={code} />}
       {state?.error && (
         <p role="alert" className="bg-red-50 text-red-700 text-sm px-3 py-2.5 rounded-lg border border-red-200">{state.error}</p>
       )}

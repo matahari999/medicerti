@@ -122,18 +122,28 @@ export async function resetPasswordAction(
   formData: FormData
 ): Promise<AuthState> {
   const tokenHash = formData.get('token_hash')
+  const code = formData.get('code')
   const parsed = registerSchema.shape.password.safeParse(formData.get('password'))
   if (!parsed.success) return { error: parsed.error.errors[0].message }
   if (formData.get('confirm_password') !== parsed.data)
     return { error: '새 비밀번호와 확인 비밀번호가 일치하지 않습니다.' }
-  if (typeof tokenHash !== 'string' || !tokenHash || tokenHash.length > 512)
+  const validCode = typeof code === 'string' && code.length > 0 && code.length <= 512
+  const validHash = typeof tokenHash === 'string' && tokenHash.length > 0 && tokenHash.length <= 512
+  if (validCode === validHash)
     return { error: '재설정 링크가 올바르지 않습니다. 새 링크를 요청해 주세요.' }
 
   const supabase = await createClient()
-  // Verify the recovery token only on form submission, not when email scanners open a link.
-  const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+  // The default Supabase mail uses PKCE. A token hash also supports a future custom recovery template.
+  // Exchange only on the password form submission, not on page load.
+  const { data, error } = validCode
+    ? await supabase.auth.exchangeCodeForSession(code)
+    : await supabase.auth.verifyOtp({ token_hash: tokenHash as string, type: 'recovery' })
   if (error || !data.session)
-    return { error: '재설정 링크가 만료되었거나 이미 사용되었습니다. 새 링크를 요청해 주세요.' }
+    return { error: '재설정 링크가 만료되었거나 이미 사용되었습니다. 링크를 요청한 브라우저에서 새 링크로 시도해 주세요.' }
+  if (validCode && (!('redirectType' in data) || data.redirectType !== 'recovery')) {
+    await supabase.auth.signOut({ scope: 'local' })
+    return { error: '비밀번호 복구 전용 링크가 아닙니다. 새 링크를 요청해 주세요.' }
+  }
 
   const updated = await supabase.auth.updateUser({ password: parsed.data })
   if (updated.error) {

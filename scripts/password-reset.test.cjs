@@ -8,9 +8,10 @@ const compile = (s) => ts.transpileModule(s, {
 const validators = {}
 new Function('exports', 'require', compile(fs.readFileSync('lib/validators/auth.ts', 'utf8')))(validators, require)
 const calls = []
-let verifyError = false, updateError = false
+let verifyError = false, updateError = false, redirectType = 'recovery'
 const db = { auth: {
   resetPasswordForEmail: async (email, options) => { calls.push(['request', email, options.redirectTo]); return { error: null } },
+  exchangeCodeForSession: async (code) => { calls.push(['exchange', code]); return verifyError ? { data: {}, error: {} } : { data: { session: {}, redirectType }, error: null } },
   verifyOtp: async (data) => { calls.push(['verify', data]); return verifyError ? { data: {}, error: {} } : { data: { session: {} }, error: null } },
   updateUser: async (data) => { calls.push(['update', data]); return { error: updateError ? {} : null } },
   signOut: async (options) => { calls.push(['signOut', options.scope]); return { error: null } },
@@ -51,5 +52,14 @@ const form = (values) => { const f = new FormData(); for (const [k,v] of Object.
   assert.deepEqual(calls.map(x=>x[0]), ['verify', 'update', 'signOut'])
   assert.equal(calls[0][1].type, 'recovery')
   assert.equal(calls[2][1], 'global')
-  console.log('PASS password recovery request, token validation, invalid/expired token, password update and sign-out')
+  calls.length = 0
+  const pkce = { code: 'mock-pkce-code', password: inputs.password, confirm_password: inputs.confirm_password }
+  redirectType = null
+  assert((await auth.resetPasswordAction(null, form(pkce))).error)
+  assert.deepEqual(calls.map(x=>x[0]), ['exchange', 'signOut'])
+  redirectType = 'recovery'
+  calls.length = 0
+  assert((await auth.resetPasswordAction(null, form(pkce))).success)
+  assert.deepEqual(calls.map(x=>x[0]), ['exchange', 'update', 'signOut'])
+  console.log('PASS password recovery request, default PKCE and token-hash validation, expired links, password update and sign-out')
 })().catch(e=>{ console.error(e); process.exitCode=1 })

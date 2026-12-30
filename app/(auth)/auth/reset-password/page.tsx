@@ -11,17 +11,19 @@ export const metadata: Metadata = {
 export default async function ResetPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token_hash?: string; type?: string }>
+  searchParams: Promise<{ token_hash?: string; type?: string; code?: string }>
 }) {
-  const { token_hash, type } = await searchParams
-  const valid = typeof token_hash === 'string' && token_hash.length > 0 && token_hash.length <= 512 && type === 'recovery'
+  const { token_hash, type, code } = await searchParams
+  const validHash = typeof token_hash === 'string' && token_hash.length > 0 && token_hash.length <= 512 && type === 'recovery'
+  const validCode = typeof code === 'string' && code.length > 0 && code.length <= 512
+  const valid = validHash !== validCode
   return (
     <div className="bg-white rounded-xl shadow-sm border p-8">
       <h2 className="text-xl font-semibold mb-1">비밀번호 재설정</h2>
       {valid ? (
         <>
           <p className="text-sm text-muted-foreground mb-6">새 비밀번호를 입력해 주세요.</p>
-          <ResetPasswordForm tokenHash={token_hash} />
+          <ResetPasswordForm tokenHash={validHash ? token_hash : ''} code={validCode ? code : ''} />
         </>
       ) : (
         <p className="text-sm text-red-700 mt-4">재설정 링크가 없거나 올바르지 않습니다. 새 링크를 요청해 주세요.</p>
