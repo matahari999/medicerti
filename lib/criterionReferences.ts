@@ -56,7 +56,7 @@ export function guidelineExtract(rows: Chunk[], criterion: Criterion, itemTitle:
   return null
 }
 
-export async function criterionReferences(kind: PublicRegulationKind, chapter: string, criterion: Criterion, includeRaw: boolean) {
+export async function criterionReferences(kind: PublicRegulationKind, chapter: string, criterion: Criterion, includeRaw: boolean, guidelineOnly = false) {
   const item = getCatalog(kind).chapters.find((ch) => ch.chapterNumber === chapter)?.items.find((it) => it.itemNumber === criterion.no)
   const suggestions = item ? { documents: item.requiredDocuments, forms: item.requiredForms, checklists: item.requiredChecklists, evidence: item.requiredEvidence } : null
   let sample: { status: 'not_found' | 'matched' | 'not_available' | 'error'; sections: string[]; raw?: string; source?: string; truncated?: boolean; coverage?: { topic: string; present: boolean }[] } = {
@@ -76,7 +76,7 @@ export async function criterionReferences(kind: PublicRegulationKind, chapter: s
       .or('hospital_type.is.null,hospital_type.eq.' + (kind === 'nursing' ? 'long_term_care' : 'psychiatric'))
       .order('page_from').order('id').limit(80).abortSignal(AbortSignal.timeout(6500))
     const sampleTitle = nursingSamples[Number(chapter) - 1]
-    const sampleQuery = () => kind === 'nursing' && sampleTitle
+    const sampleQuery = () => !guidelineOnly && kind === 'nursing' && sampleTitle
       ? db.from('reference_chunks').select(fields).eq('source_kind', 'uploaded_pdf')
         .eq('source_title', sampleTitle).eq('reg_code', criterion.no)
         .or('hospital_type.is.null,hospital_type.eq.long_term_care')

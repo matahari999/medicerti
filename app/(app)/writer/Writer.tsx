@@ -220,7 +220,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
     }
     return run(async () => {
       let collected = [...existing]
-      let warnings = 0
+      let warnings = 0, missingGuidelines = 0
       showBasis(null)
       try {
         for (const item of targets) {
@@ -237,11 +237,12 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           collected = [...collected.filter((doc) => doc.chapter !== item.no), json.docs[0]]
             .sort((a, b) => Number(a.chapter) - Number(b.chapter))
           warnings += Number(json.lawWarnings) || 0
+          missingGuidelines += Number(json.missingGuidelines) || 0
           setDocs(collected)
           choose(collected.findIndex((doc) => doc.chapter === item.no))
           bind([])
         }
-        tell(collected.length + '/' + chapters.length + '장 작성 완료. ' + (warnings ? '일부 법령 조회 실패 표시가 있으니 원문을 확인하세요. ' : '') + '한글 파일로 저장하고 적용 전 담당자 검토를 받으세요.')
+        tell(collected.length + '/' + chapters.length + '장 작성 완료. 이번 작성 중 지침 발췌 미확인 ' + missingGuidelines + '건, 법령 조회 실패 ' + warnings + '건. 초안의 확인 필요 항목을 검토하고 한글 파일로 저장하세요.')
       } finally {
         setChapterProgress('')
       }
@@ -572,8 +573,8 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           <section className="space-y-3 rounded-2xl border bg-white p-5">
             <h2 className="font-bold">전체 규정집 · 공개 자료 전용 Gemini</h2>
             <p className="text-sm text-slate-600">
-              {cycle} · {chapters.length}개 장 / {pages[kind].length}개 기준. 공개 기준 색인과 조회된 법령으로
-              행정 관리 규정 초안을 구성합니다. 임상 판단·처치와 실제 기관 절차는 전문 담당자 확인란으로 남깁니다.
+              {cycle} · {chapters.length}개 장 / {pages[kind].length}개 기준. 기준별 인증원 보관 지침 발췌, 공개 기준 색인, 조회된 법령과 관련 문서·서식·증빙 후보를 대조하여
+              행정 관리 규정 초안을 구성합니다. 지침 미확인 사항과 임상 판단·처치 및 실제 기관 절차는 전문 담당자 확인란으로 남깁니다.
               {h.psy && ' 정신의료기관 평가 자료이며 정신병원 인증과 구분합니다.'}
             </p>
             <label className="block text-sm">
