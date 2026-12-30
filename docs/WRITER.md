@@ -31,3 +31,10 @@ lib/sourcePages.json은 제공된 4주기 요양병원 인증기준과 인증조
 - node scripts/writer-hwpx.test.cjs (playwright-core 및 Chrome 필요)
 - node scripts/writer-screen.test.cjs (playwright-core, Chrome, esbuild 필요. 소속과 DB는 모의 환경)
 - npm run build
+
+## 시각자료
+
+- 장별·기준별 규정집과 규정/지침/교육 문서 초안에서 기준과 연계한 흐름도, 막대그래프, 모션그래픽을 추가한다. 기존 행정 규정 본문은 유지한다. 기준 제목 기반 형식 추천이며 공식 지침의 시각자료 요구사항 판정이 아니다.
+- 실제 집계 기간과 출처, 숫자, 단위는 직접 입력한다. 빈 값은 0으로 바꾸거나 가상의 실적으로 표시하지 않는다. 흐름도 및 모션 단계는 승인된 기관 절차로 교체한다. 개인정보와 환자 식별 정보는 넣지 않는다.
+- 시각자료는 초안과 함께 현재 화면에 유지되고 무료 Gemini로 전송하지 않는다. HWPX/결재 초안에 텍스트 부록을 넣는다. HWPX + 시각자료 ZIP 및 전체 ZIP에는 PNG 원본과 모션 자료의 Remotion 소스/JSON/사용법을 넣는다. 한글 이미지 삽입 및 Remotion MP4 렌더는 별도 작업이며 웹 서버에 영상 렌더러를 설치하지 않는다.
+- node scripts/regulation-visuals.test.cjs

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { zipSync } from 'fflate'
+import { zipSync, strToU8 } from 'fflate'
 import { readHwpx, renderHwpx } from '@/lib/hancom'
 import pages from '@/lib/sourcePages.json'
 import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
@@ -12,9 +12,12 @@ import { publicChapters, publicRegulationRequest, publicCriterionRequest } from 
 import Dictate from './Dictate'
 import Review from './Review'
 import Changes from './Changes'
+import RegulationVisuals from './RegulationVisuals'
+import { withVisualAppendix, remotionEntry, remotionReadme, type RegulationVisual } from '@/lib/regulationVisuals'
+import { visualPng } from '@/lib/regulationVisualCanvas'
 
 type Hospital = { id: string; name: string; psy: boolean; role: string }
-type Doc = { title: string; body: string; chapter?: string; criterion?: string }
+type Doc = { title: string; body: string; chapter?: string; criterion?: string; visuals?: RegulationVisual[] }
 const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 const btn =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:border-teal-600 disabled:opacity-50'
@@ -234,7 +237,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           if (!res.ok) throw Error(json.error || '장별 초안 생성에 실패했습니다.')
           if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].chapter !== item.no)
             throw Error('장별 응답이 올바르지 않습니다.')
-          collected = [...collected.filter((doc) => doc.chapter !== item.no), json.docs[0]]
+          collected = [...collected.filter((doc) => doc.chapter !== item.no), { ...json.docs[0], visuals: collected.find((doc) => doc.chapter === item.no)?.visuals }]
             .sort((a, b) => Number(a.chapter) - Number(b.chapter))
           warnings += Number(json.lawWarnings) || 0
           missingGuidelines += Number(json.missingGuidelines) || 0
@@ -274,7 +277,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           if (!res.ok) throw Error(json.error || '기준별 초안 생성에 실패했습니다.')
           if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].criterion !== item.no)
             throw Error('기준별 응답이 올바르지 않습니다.')
-          collected = [...collected.filter((doc) => doc.criterion !== item.no), json.docs[0]]
+          collected = [...collected.filter((doc) => doc.criterion !== item.no), { ...json.docs[0], visuals: collected.find((doc) => doc.criterion === item.no)?.visuals }]
             .sort((a, b) => allCriteria.findIndex((row) => row.no === a.criterion) - allCriteria.findIndex((row) => row.no === b.criterion))
           missingSample += json.sampleStatus === 'matched' ? 0 : 1
           missingGuide += json.guidelineMatched ? 0 : 1
@@ -289,7 +292,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       }
     })
   }
-  async function exportDocs(items: Doc[]) {
+  async function exportDocs(items: Doc[], includeVisuals = false) {
     const files: Record<string, Uint8Array> = {}
     for (const [i, x] of items.entries()) {
       const name = i + 1 + '_' + fileName(x.title) + '.hwpx'
@@ -303,11 +306,22 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
         ...fieldMap,
         근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title, x.chapter, x.criterion) || '[확인 필요]',
         제목: x.title,
-        본문: x.body,
+        본문: withVisualAppendix(x.body, x.visuals),
       })
+      if (includeVisuals) {
+        for (const [j, visual] of (x.visuals || []).entries()) {
+          const folder = 'visuals/' + (i + 1) + '_' + (j + 1) + '_' + fileName(visual.title || 'visual')
+          files[folder + '/diagram.png'] = await visualPng(visual)
+          if (visual.kind === 'motion') {
+            files[folder + '/index.tsx'] = strToU8(remotionEntry)
+            files[folder + '/visual.json'] = strToU8(JSON.stringify(visual, null, 2))
+            files[folder + '/README.txt'] = strToU8(remotionReadme)
+          }
+        }
+      }
     }
-    if (items.length === 1) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
-    else download(fileName(h.name) + '_문서.zip', zipSync(files))
+    if (items.length === 1 && !includeVisuals) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
+    else download(fileName(h.name) + (includeVisuals ? '_문서_시각자료.zip' : '_문서.zip'), zipSync(files))
   }
   return (
     <>
@@ -754,6 +768,15 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                   })}
                 </details>
               )}
+              {h.role !== 'viewer' && (selected.chapter || /규정|지침|교육|사례집|성과|지표/.test(selected.title) || !!selected.visuals?.length) && (
+                <RegulationVisuals
+                  key={index + ':' + (selected.criterion || selected.chapter || '')}
+                  title={selected.title}
+                  rows={selected.criterion ? pages[kind].filter((row) => row.no === selected.criterion) : selected.chapter ? pages[kind].filter((row) => row.no.split('.')[0] === selected.chapter) : refs}
+                  visuals={selected.visuals || []}
+                  onChange={(visuals) => edit({ ...selected, visuals })}
+                />
+              )}
               <p className="text-xs text-slate-600">무료 Gemini에는 기존 초안을 보내지 않습니다. 위 본문에서 직접 수정하세요.</p>
               <button
                 className={primary}
@@ -762,8 +785,13 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               >
                 한글 HWPX 저장
               </button>
+              {!!selected.visuals?.length && (
+                <button className={btn} onClick={() => run(() => exportDocs([selected], true))}>
+                  HWPX + 시각자료 ZIP 저장
+                </button>
+              )}
               {docs.length > 1 && (
-                <button className={btn} onClick={() => run(() => exportDocs(docs))}>
+                <button className={btn} onClick={() => run(() => exportDocs(docs, docs.some((doc) => !!doc.visuals?.length)))}>
                   전체 ZIP 저장
                 </button>
               )}
@@ -771,7 +799,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           )}
         </section>
       </fieldset>
-      <Review hospitalId={h.id} userId={userId} draft={selected} />
+      <Review hospitalId={h.id} userId={userId} draft={selected ? { ...selected, body: withVisualAppendix(selected.body, selected.visuals) } : selected} />
     </>
   )
 }
