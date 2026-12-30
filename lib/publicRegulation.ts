@@ -121,6 +121,27 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
     // Retrieve the sample and guide only AFTER the external model request has finished.
     // Neither their raw text nor their extracted sections are sent to free Gemini.
     const local = selected ? await criterionReferences(kind, no, selected, includeRaw) : null
+    // Chapter mode uses the same criterion-specific guideline matching, but never reads samples.
+    const chapterSources = new Map(selected ? [] : await Promise.all(
+      chapter.rows.map(async (row) => [row.no, await criterionReferences(kind, no, row, false, true)] as const),
+    ))
+    const missingGuidelines = [...chapterSources.values()].filter((ref) => !ref.guideline).length
+    const chapterReferenceLines = (rowNo: string) => {
+      const ref = chapterSources.get(rowNo)
+      if (!ref) return []
+      return [
+        ...(ref.guideline ? [
+          '보관 인증원 지침 발췌 · ' + ref.guideline.title + (ref.guideline.pages ? ' · 자료 내 PDF ' + ref.guideline.pages + '쪽' : ''),
+          ref.guideline.text,
+          '지침 발췌와 아래 관리 규정 및 증빙 후보를 대조하여 실제 적용 항목을 확정한다. 최신 지침서 전문과 적용 대상은 별도 확인한다.',
+        ] : ['[확인 필요] 해당 기준의 보관 지침 발췌 미확인 · 위 PDF 색인으로 원문을 확인한다.']),
+        ...(ref.suggestions ? [
+          '관련 문서·서식·증빙 검토 후보 (카탈로그 요약, 지침 원문 대조 필요)',
+          ...Object.entries(ref.suggestions).filter(([, values]) => values?.length).map(([key, values]) =>
+            ({ documents: '규정 및 문서', forms: '서식', checklists: '점검표', evidence: '증빙' } as Record<string, string>)[key] + ': ' + values!.join(' · ')),
+        ] : []),
+      ]
+    }
     const title = selected ? selected.no + ' ' + selected.title.replace(/\.$/, '') + ' 규정 초안' : '제' + chapter.no + '장 ' + chapter.title + ' 규정집 초안'
     const sampleBase = local ? [
       '샘플 규정집 기반 작성 · ' + (local.sample.status === 'matched' ? '동일 기준 샘플 확인' : local.sample.status === 'not_available' ? '해당 종별 등록 샘플 없음' : '정확히 일치하는 샘플 미확인'),
@@ -154,6 +175,7 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
       '공식 지침 전문 또는 병원 승인 규정이 아닙니다. 임상 절차·법적 적용 여부는 전문 담당자가 원문과 대조하여 확정해야 합니다.',
       ...(kind === 'psychiatric' ? ['6주기 정신의료기관 평가 자료입니다. 정신병원 인증과 구분하여 적용 여부를 확인하세요.'] : []),
       ...sampleBase,
+      ...(!selected ? ['기준별 보관 지침 발췌 대조: ' + (chapter.rows.length - missingGuidelines) + '/' + chapter.rows.length + '건 확인 · 원문 전문과 현행 적용 여부 검토 필요'] : []),
       '1. 목적 및 범위',
       chapter.title + ' 관련 공개 기준별 규정 문서, 책임과 증빙 관리의 기본 틀을 마련한다. 실제 적용 대상과 제외 기준: [확인 필요]',
       '2. 책임 및 승인',
@@ -162,6 +184,7 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
       ...chapter.rows.map((row) => [
         row.no + ' ' + row.title,
         '공개 기준 색인: 기준서 PDF ' + row.standard + '쪽 / 표준지침서 PDF ' + row.guide + '쪽',
+        ...chapterReferenceLines(row.no),
         ...plan.items.find((item) => item.no === row.no)!.actions.map((action, i) => (i + 1) + ') ' + clauses[action]),
         '적용 여부, 실제 내부 절차 및 예외: [기관 담당자 확인 필요 · 임상 절차는 전문 의료진 작성 및 승인]',
         '책임자·검토주기·증빙 서식/위치: [직접 입력]',
@@ -180,7 +203,7 @@ export async function generatePublicRegulation(kind: PublicRegulationKind, no: s
     return Response.json({
       docs: [{ title, body, chapter: no, ...(criterion ? { criterion } : {}) }],
       lawWarnings: laws.filter(({ entry }) => entry.warning).length,
-      ...(local ? { sampleStatus: local.sample.status, guidelineMatched: !!local.guideline } : {}),
+      ...(local ? { sampleStatus: local.sample.status, guidelineMatched: !!local.guideline } : { missingGuidelines }),
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return Response.json({ error: '해당 장/기준의 완전한 Gemini 응답을 받지 못했습니다. 다시 시도하세요.' }, { status: 502 })

@@ -18,6 +18,7 @@ let evidenceCalls = 0
 let lawFailure = false
 let platformAdmin = false
 let referenceCalls = 0
+let missingGuide = false
 const db = {
   auth: { getUser: async () => ({ data: { user: { id: 'test' } } }) },
   from(table) {
@@ -68,10 +69,11 @@ const modules = {
   '@/lib/publicRegulation': regulation,
   '@/lib/standardCatalog': catalog,
   '@/lib/criterionReferences': {
-    criterionReferences: async (kind, chapter, criterion, includeRaw) => {
+    criterionReferences: async (kind, chapter, criterion, includeRaw, guidelineOnly = false) => {
       referenceCalls++
-      if (live) return actualReferences.criterionReferences(kind, chapter, criterion, includeRaw)
-      return { sample: { status: 'matched', sections: ['목적'], ...(includeRaw ? { raw: 'PRIVATE_SAMPLE_RAW', source: 'PRIVATE_SAMPLE_TITLE' } : {}) }, guideline: { title: '공개 지침', pages: '1', text: 'PUBLIC_GUIDE_FIXTURE' }, suggestions: { documents: ['관련 규정'], forms: [], checklists: [], evidence: [] } }
+      if (live) return actualReferences.criterionReferences(kind, chapter, criterion, includeRaw, guidelineOnly)
+      if (guidelineOnly) assert.equal(includeRaw, false)
+      return { sample: { status: 'matched', sections: ['목적'], ...(includeRaw ? { raw: 'PRIVATE_SAMPLE_RAW', source: 'PRIVATE_SAMPLE_TITLE' } : {}) }, guideline: missingGuide ? null : { title: '공개 지침', pages: '1', text: 'PUBLIC_GUIDE_FIXTURE ' + criterion.no }, suggestions: { documents: ['관련 규정'], forms: [], checklists: [], evidence: [] } }
     },
   },
   '@/lib/publicGeminiPresets': presets,
@@ -185,6 +187,7 @@ const call = (overrides = {}) =>
       assert(!init.body.includes('PRIVATE_'))
       assert(!init.body.includes('00000000-0000-4000-8000-000000000001'))
       assert(!init.body.includes('UNVERIFIED'))
+      assert(!init.body.includes('PUBLIC_GUIDE_FIXTURE'))
       const input = JSON.parse(JSON.parse(init.body).contents[0].parts[0].text)
       assert(input.laws.length > 0)
       if (lawFailure) assert(input.laws.every(x => x.label.includes('현행 재확인 필요')))
@@ -201,12 +204,21 @@ const call = (overrides = {}) =>
         assert.equal(res.status, 200)
         const output = await res.json()
         assert.equal(output.docs[0].chapter, item.no)
-        for (const ref of item.rows) assert(output.docs[0].body.includes(ref.no + ' ' + ref.title))
+        for (const ref of item.rows) {
+          assert(output.docs[0].body.includes(ref.no + ' ' + ref.title))
+          assert(output.docs[0].body.includes('PUBLIC_GUIDE_FIXTURE ' + ref.no))
+        }
+        assert.equal(output.missingGuidelines, 0)
         assert(!output.docs[0].body.includes('PRIVATE_'))
         assert.equal(output.lawWarnings, 0)
         count++
       }
     }
+    missingGuide = true
+    const noGuide = await (await chapterCall('1')).json()
+    assert.equal(noGuide.missingGuidelines, chapters.publicChapters(kind).find(x => x.no === '1').rows.length)
+    assert(noGuide.docs[0].body.includes('보관 지침 발췌 미확인'))
+    missingGuide = false
     lawFailure = true
     const res = await chapterCall('1')
     assert.equal(res.status, 200)

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { zipSync } from 'fflate'
+import { zipSync, strToU8 } from 'fflate'
 import { readHwpx, renderHwpx } from '@/lib/hancom'
 import pages from '@/lib/sourcePages.json'
 import { minuteFields, minutesBody, parseRequest } from '@/lib/documentRequest'
@@ -12,9 +12,12 @@ import { publicChapters, publicRegulationRequest, publicCriterionRequest } from 
 import Dictate from './Dictate'
 import Review from './Review'
 import Changes from './Changes'
+import RegulationVisuals from './RegulationVisuals'
+import { withVisualAppendix, remotionEntry, remotionReadme, type RegulationVisual } from '@/lib/regulationVisuals'
+import { visualPng } from '@/lib/regulationVisualCanvas'
 
 type Hospital = { id: string; name: string; psy: boolean; role: string }
-type Doc = { title: string; body: string; chapter?: string; criterion?: string }
+type Doc = { title: string; body: string; chapter?: string; criterion?: string; visuals?: RegulationVisual[] }
 const input = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900'
 const btn =
   'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:border-teal-600 disabled:opacity-50'
@@ -220,7 +223,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
     }
     return run(async () => {
       let collected = [...existing]
-      let warnings = 0
+      let warnings = 0, missingGuidelines = 0
       showBasis(null)
       try {
         for (const item of targets) {
@@ -234,14 +237,15 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           if (!res.ok) throw Error(json.error || '장별 초안 생성에 실패했습니다.')
           if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].chapter !== item.no)
             throw Error('장별 응답이 올바르지 않습니다.')
-          collected = [...collected.filter((doc) => doc.chapter !== item.no), json.docs[0]]
+          collected = [...collected.filter((doc) => doc.chapter !== item.no), { ...json.docs[0], visuals: collected.find((doc) => doc.chapter === item.no)?.visuals }]
             .sort((a, b) => Number(a.chapter) - Number(b.chapter))
           warnings += Number(json.lawWarnings) || 0
+          missingGuidelines += Number(json.missingGuidelines) || 0
           setDocs(collected)
           choose(collected.findIndex((doc) => doc.chapter === item.no))
           bind([])
         }
-        tell(collected.length + '/' + chapters.length + '장 작성 완료. ' + (warnings ? '일부 법령 조회 실패 표시가 있으니 원문을 확인하세요. ' : '') + '한글 파일로 저장하고 적용 전 담당자 검토를 받으세요.')
+        tell(collected.length + '/' + chapters.length + '장 작성 완료. 이번 작성 중 지침 발췌 미확인 ' + missingGuidelines + '건, 법령 조회 실패 ' + warnings + '건. 초안의 확인 필요 항목을 검토하고 한글 파일로 저장하세요.')
       } finally {
         setChapterProgress('')
       }
@@ -273,7 +277,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           if (!res.ok) throw Error(json.error || '기준별 초안 생성에 실패했습니다.')
           if (!Array.isArray(json.docs) || json.docs.length !== 1 || json.docs[0].criterion !== item.no)
             throw Error('기준별 응답이 올바르지 않습니다.')
-          collected = [...collected.filter((doc) => doc.criterion !== item.no), json.docs[0]]
+          collected = [...collected.filter((doc) => doc.criterion !== item.no), { ...json.docs[0], visuals: collected.find((doc) => doc.criterion === item.no)?.visuals }]
             .sort((a, b) => allCriteria.findIndex((row) => row.no === a.criterion) - allCriteria.findIndex((row) => row.no === b.criterion))
           missingSample += json.sampleStatus === 'matched' ? 0 : 1
           missingGuide += json.guidelineMatched ? 0 : 1
@@ -288,7 +292,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
       }
     })
   }
-  async function exportDocs(items: Doc[]) {
+  async function exportDocs(items: Doc[], includeVisuals = false) {
     const files: Record<string, Uint8Array> = {}
     for (const [i, x] of items.entries()) {
       const name = i + 1 + '_' + fileName(x.title) + '.hwpx'
@@ -302,11 +306,22 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
         ...fieldMap,
         근거: x.title.startsWith('개정 전후 비교표') ? '본문 검토 근거 참조' : cite(x.title, x.chapter, x.criterion) || '[확인 필요]',
         제목: x.title,
-        본문: x.body,
+        본문: withVisualAppendix(x.body, x.visuals),
       })
+      if (includeVisuals) {
+        for (const [j, visual] of (x.visuals || []).entries()) {
+          const folder = 'visuals/' + (i + 1) + '_' + (j + 1) + '_' + fileName(visual.title || 'visual')
+          files[folder + '/diagram.png'] = await visualPng(visual)
+          if (visual.kind === 'motion') {
+            files[folder + '/index.tsx'] = strToU8(remotionEntry)
+            files[folder + '/visual.json'] = strToU8(JSON.stringify(visual, null, 2))
+            files[folder + '/README.txt'] = strToU8(remotionReadme)
+          }
+        }
+      }
     }
-    if (items.length === 1) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
-    else download(fileName(h.name) + '_문서.zip', zipSync(files))
+    if (items.length === 1 && !includeVisuals) download(fileName(items[0].title) + '.hwpx', Object.values(files)[0])
+    else download(fileName(h.name) + (includeVisuals ? '_문서_시각자료.zip' : '_문서.zip'), zipSync(files))
   }
   return (
     <>
@@ -572,8 +587,8 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           <section className="space-y-3 rounded-2xl border bg-white p-5">
             <h2 className="font-bold">전체 규정집 · 공개 자료 전용 Gemini</h2>
             <p className="text-sm text-slate-600">
-              {cycle} · {chapters.length}개 장 / {pages[kind].length}개 기준. 공개 기준 색인과 조회된 법령으로
-              행정 관리 규정 초안을 구성합니다. 임상 판단·처치와 실제 기관 절차는 전문 담당자 확인란으로 남깁니다.
+              {cycle} · {chapters.length}개 장 / {pages[kind].length}개 기준. 기준별 인증원 보관 지침 발췌, 공개 기준 색인, 조회된 법령과 관련 문서·서식·증빙 후보를 대조하여
+              행정 관리 규정 초안을 구성합니다. 지침 미확인 사항과 임상 판단·처치 및 실제 기관 절차는 전문 담당자 확인란으로 남깁니다.
               {h.psy && ' 정신의료기관 평가 자료이며 정신병원 인증과 구분합니다.'}
             </p>
             <label className="block text-sm">
@@ -753,6 +768,15 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
                   })}
                 </details>
               )}
+              {h.role !== 'viewer' && (selected.chapter || /규정|지침|교육|사례집|성과|지표/.test(selected.title) || !!selected.visuals?.length) && (
+                <RegulationVisuals
+                  key={index + ':' + (selected.criterion || selected.chapter || '')}
+                  title={selected.title}
+                  rows={selected.criterion ? pages[kind].filter((row) => row.no === selected.criterion) : selected.chapter ? pages[kind].filter((row) => row.no.split('.')[0] === selected.chapter) : refs}
+                  visuals={selected.visuals || []}
+                  onChange={(visuals) => edit({ ...selected, visuals })}
+                />
+              )}
               <p className="text-xs text-slate-600">무료 Gemini에는 기존 초안을 보내지 않습니다. 위 본문에서 직접 수정하세요.</p>
               <button
                 className={primary}
@@ -761,8 +785,13 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
               >
                 한글 HWPX 저장
               </button>
+              {!!selected.visuals?.length && (
+                <button className={btn} onClick={() => run(() => exportDocs([selected], true))}>
+                  HWPX + 시각자료 ZIP 저장
+                </button>
+              )}
               {docs.length > 1 && (
-                <button className={btn} onClick={() => run(() => exportDocs(docs))}>
+                <button className={btn} onClick={() => run(() => exportDocs(docs, docs.some((doc) => !!doc.visuals?.length)))}>
                   전체 ZIP 저장
                 </button>
               )}
@@ -770,7 +799,7 @@ function Desk({ h, userId }: { h: Hospital; userId: string }) {
           )}
         </section>
       </fieldset>
-      <Review hospitalId={h.id} userId={userId} draft={selected} />
+      <Review hospitalId={h.id} userId={userId} draft={selected ? { ...selected, body: withVisualAppendix(selected.body, selected.visuals) } : selected} />
     </>
   )
 }
