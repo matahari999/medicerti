@@ -104,14 +104,44 @@ export async function forgotPasswordAction(
   _prev: AuthState | null,
   formData: FormData
 ): Promise<AuthState> {
-  const email = formData.get('email') as string
-  if (!email) return { error: '이메일을 입력해 주세요' }
+  const parsed = loginSchema.pick({ email: true }).safeParse({ email: formData.get('email') })
+  if (!parsed.success) return { error: parsed.error.errors[0].message }
+  const { email } = parsed.data
 
   const supabase = await createClient()
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/reset-password`,
+    redirectTo: new URL('/auth/reset-password', process.env.NEXT_PUBLIC_APP_URL || 'https://medicerti.vercel.app').toString(),
   })
 
   if (error) return { error: error.message }
+  return { success: true }
+}
+
+export async function resetPasswordAction(
+  _prev: AuthState | null,
+  formData: FormData
+): Promise<AuthState> {
+  const tokenHash = formData.get('token_hash')
+  const parsed = registerSchema.shape.password.safeParse(formData.get('password'))
+  if (!parsed.success) return { error: parsed.error.errors[0].message }
+  if (formData.get('confirm_password') !== parsed.data)
+    return { error: '새 비밀번호와 확인 비밀번호가 일치하지 않습니다.' }
+  if (typeof tokenHash !== 'string' || !tokenHash || tokenHash.length > 512)
+    return { error: '재설정 링크가 올바르지 않습니다. 새 링크를 요청해 주세요.' }
+
+  const supabase = await createClient()
+  // Verify the recovery token only on form submission, not when email scanners open a link.
+  const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+  if (error || !data.session)
+    return { error: '재설정 링크가 만료되었거나 이미 사용되었습니다. 새 링크를 요청해 주세요.' }
+
+  const updated = await supabase.auth.updateUser({ password: parsed.data })
+  if (updated.error) {
+    await supabase.auth.signOut({ scope: 'local' })
+    return { error: '비밀번호를 변경하지 못했습니다. 새 링크를 요청하고 다른 비밀번호로 다시 시도해 주세요.' }
+  }
+  // Revoke recovery and existing refresh sessions so the new password can be tested at login.
+  const signedOut = await supabase.auth.signOut({ scope: 'global' })
+  if (signedOut.error) await supabase.auth.signOut({ scope: 'local' })
   return { success: true }
 }
